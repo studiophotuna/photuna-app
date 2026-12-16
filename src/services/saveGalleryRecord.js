@@ -13,8 +13,15 @@ export async function saveGalleryRecord({
   photoPaths = [],
   urlsExpireAt = null,
 }) {
+  // Gallery rows are owner-scoped (migrations 025 and 037), so the row must
+  // name the signed-in operator or the insert is refused.
+  const { data: authData } = await supabase.auth.getUser();
+  const ownerUserId = authData?.user?.id ?? null;
+  if (!ownerUserId) throw new Error("Sign in again to save this gallery.");
+
   const payload = {
     slug,
+    owner_user_id: ownerUserId,
     event_id: eventId,
     session_id: sessionId,
     final_url: finalUrl,

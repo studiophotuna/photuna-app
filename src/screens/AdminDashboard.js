@@ -31,6 +31,7 @@ import OnboardingTour from "../components/OnboardingTour";
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import GuestInsightsPanel from "../components/dashboard/GuestInsightsPanel";
 import BoothReadyChecklist from "../components/BoothReadyChecklist";
+import { getOperatorPinHash, hashOperatorPin, isValidOperatorPin } from "../utils/operatorPin";
 import {
   DEFAULT_GUEST_EXPERIENCE,
   sanitizeGuestExperience,
@@ -1401,6 +1402,7 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
       xenditProviders: { ...DEFAULT_XENDIT_PROVIDERS },
       paypalProviders: { ...DEFAULT_PAYPAL_PROVIDERS },
       cashMode: "manual", // "manual" | "hardware"
+      operatorPinHash: "", // salted SHA-256 of the operator PIN; see utils/operatorPin
       gcashStaticQrDataUrl: "",
     },
     pricing: {
@@ -1888,6 +1890,9 @@ This cannot be undone.`
   const [paymentEnabled, setPaymentEnabled] = useState(DEFAULT_BUSINESS.paymentEnabled);
   const [paymentProviders, setPaymentProviders] = useState({ ...DEFAULT_BUSINESS.payment.providers });
   const [cashMode, setCashMode] = useState("manual"); // "manual" | "hardware"
+  const [operatorPinHash, setOperatorPinHash] = useState("");
+  const [operatorPinDraft, setOperatorPinDraft] = useState("");
+  const [operatorPinError, setOperatorPinError] = useState("");
   const [cashHardwareDetected, setCashHardwareDetected] = useState(false);
   const [cashHardwareDetecting, setCashHardwareDetecting] = useState(false);
   const [cashHardwareDevices, setCashHardwareDevices] = useState([]);
@@ -2933,7 +2938,7 @@ This cannot be undone.`
         business: {
           activeProvider,
           paymentEnabled,
-          payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, gcashStaticQrDataUrl },
+          payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, operatorPinHash, gcashStaticQrDataUrl },
           pricing: {
             model: pricingModel,
             pricePerSession,
@@ -3369,6 +3374,7 @@ This cannot be undone.`
       setXenditProviders(s.business?.payment?.xenditProviders ?? { ...DEFAULT_XENDIT_PROVIDERS });
       setPaypalProviders(s.business?.payment?.paypalProviders ?? { ...DEFAULT_PAYPAL_PROVIDERS });
       setCashMode(s.business?.payment?.cashMode ?? "manual");
+      setOperatorPinHash(getOperatorPinHash(s.business));
       setGcashStaticQrDataUrl(s.business?.payment?.gcashStaticQrDataUrl ?? "");
       setPricingModel(s.business?.pricing?.model ?? DEFAULT_BUSINESS.pricing.model);
       setPricePerSession(s.business?.pricing?.pricePerSession ?? DEFAULT_BUSINESS.pricing.pricePerSession);
@@ -3516,7 +3522,7 @@ This cannot be undone.`
     business: {
       activeProvider,
       paymentEnabled,
-      payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, gcashStaticQrDataUrl },
+      payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, operatorPinHash, gcashStaticQrDataUrl },
       pricing: {
         model: pricingModel,
         pricePerSession,
@@ -3709,6 +3715,7 @@ This cannot be undone.`
         setXenditProviders(business.payment?.xenditProviders ?? { ...DEFAULT_XENDIT_PROVIDERS });
         setPaypalProviders(business.payment?.paypalProviders ?? { ...DEFAULT_PAYPAL_PROVIDERS });
         setCashMode(business.payment?.cashMode ?? "manual");
+        setOperatorPinHash(getOperatorPinHash(business));
         const pricing = business.pricing ?? DEFAULT_BUSINESS.pricing;
         setPricingModel(pricing.model ?? DEFAULT_BUSINESS.pricing.model);
         setPricePerSession(pricing.pricePerSession ?? DEFAULT_BUSINESS.pricing.pricePerSession);
@@ -7338,6 +7345,7 @@ This cannot be undone.`
             ? { ...DEFAULT_PAYPAL_PROVIDERS, ...business.payment.paypalProviders }
             : { ...DEFAULT_PAYPAL_PROVIDERS },
           cashMode: ['manual', 'auto'].includes(business?.payment?.cashMode) ? business.payment.cashMode : 'manual',
+          operatorPinHash: getOperatorPinHash(business),
           gcashStaticQrDataUrl: typeof business?.payment?.gcashStaticQrDataUrl === 'string' ? business.payment.gcashStaticQrDataUrl : null,
         },
         pricing: {
@@ -7969,7 +7977,7 @@ This cannot be undone.`
         business: {
           activeProvider,
           paymentEnabled,
-          payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, gcashStaticQrDataUrl },
+          payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, operatorPinHash, gcashStaticQrDataUrl },
           pricing: {
             model: pricingModel,
             pricePerSession,
@@ -8220,7 +8228,7 @@ This cannot be undone.`
       business: {
         activeProvider,
         paymentEnabled,
-        payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, gcashStaticQrDataUrl },
+        payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, operatorPinHash, gcashStaticQrDataUrl },
         pricing: {
           model: pricingModel,
           pricePerSession,
@@ -8296,6 +8304,7 @@ This cannot be undone.`
     xenditProviders,
     paypalProviders,
     cashMode,
+    operatorPinHash,
     gcashStaticQrDataUrl,
     pricingModel,
     pricePerSession,
@@ -8373,6 +8382,7 @@ This cannot be undone.`
     setXenditProviders(business.payment?.xenditProviders ?? { ...DEFAULT_XENDIT_PROVIDERS });
     setPaypalProviders(business.payment?.paypalProviders ?? { ...DEFAULT_PAYPAL_PROVIDERS });
     setCashMode(business.payment?.cashMode ?? 'manual');
+    setOperatorPinHash(getOperatorPinHash(business));
     const pricing = business.pricing ?? {};
     setPricingModel(pricing.model ?? DEFAULT_BUSINESS.pricing.model);
     setPricePerSession(pricing.pricePerSession ?? DEFAULT_BUSINESS.pricing.pricePerSession);
@@ -8809,7 +8819,7 @@ This cannot be undone.`
           business: {
             activeProvider,
             paymentEnabled,
-            payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, gcashStaticQrDataUrl },
+            payment: { providers: { ...paymentProviders }, stripeProviders: { ...stripeProviders }, xenditProviders: { ...xenditProviders }, paypalProviders: { ...paypalProviders }, cashMode, operatorPinHash, gcashStaticQrDataUrl },
             pricing: {
               model: pricingModel,
               pricePerSession,
@@ -14835,6 +14845,66 @@ This cannot be undone.`
                                       >
                                         {cashHardwareDetecting ? "Scanning…" : "Scan"}
                                       </button>
+                                    </div>
+                                  </SettingRow>
+                                  <SettingRow
+                                    label="Operator PIN"
+                                    description={operatorPinHash
+                                      ? "Staff enter this PIN at the booth to confirm cash. Guests can't confirm without it."
+                                      : "Required to accept cash. Without a PIN, the booth can't confirm a cash payment."}
+                                  >
+                                    <div className="flex flex-col items-end gap-1">
+                                      <div className="flex items-center gap-2">
+                                        <input
+                                          type="password"
+                                          inputMode="numeric"
+                                          autoComplete="new-password"
+                                          aria-label="Operator PIN"
+                                          placeholder={operatorPinHash ? "New PIN" : "4–8 digits"}
+                                          value={operatorPinDraft}
+                                          maxLength={8}
+                                          onChange={(e) => {
+                                            setOperatorPinError("");
+                                            setOperatorPinDraft(e.target.value.replace(/\D/g, "").slice(0, 8));
+                                          }}
+                                          className="w-28 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-sm"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            if (!isValidOperatorPin(operatorPinDraft)) {
+                                              setOperatorPinError("Use 4 to 8 digits.");
+                                              return;
+                                            }
+                                            try {
+                                              setOperatorPinHash(await hashOperatorPin(operatorPinDraft));
+                                              setOperatorPinDraft("");
+                                              showToast("Operator PIN set for this event");
+                                            } catch (err) {
+                                              setOperatorPinError(err?.message || "Couldn't set the PIN.");
+                                            }
+                                          }}
+                                          className="text-[11px] text-blue-600 underline"
+                                        >
+                                          {operatorPinHash ? "Change" : "Set PIN"}
+                                        </button>
+                                        {operatorPinHash && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOperatorPinHash("");
+                                              showToast("Operator PIN removed");
+                                            }}
+                                            className="text-[11px] text-slate-500 underline"
+                                          >
+                                            Remove
+                                          </button>
+                                        )}
+                                      </div>
+                                      {operatorPinError && <span className="text-[11px] text-red-600">{operatorPinError}</span>}
+                                      {!operatorPinHash && !operatorPinError && (
+                                        <span className="text-[11px] text-amber-600">No PIN set</span>
+                                      )}
                                     </div>
                                   </SettingRow>
                                 </div>

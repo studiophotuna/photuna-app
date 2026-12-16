@@ -487,6 +487,9 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
     setSelectedTemplate(null);
     setTemplateSelection(null);
     setComposedImage(null);
+    setComposedImagePath(null);
+    setComposedImageUrl(null);
+    setActiveSessionId(null);
     setQrImage(null);
     setGalleryQrUrl(null);
     setScreen("WELCOME");
@@ -917,8 +920,11 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             })}
             onNext={async (payload) => {
               if (payload?.composedImage) setComposedImage(payload.composedImage);
-              if (payload?.composedImagePath) setComposedImagePath(payload.composedImagePath);
-              if (payload?.composedImageUrl) setComposedImageUrl(payload.composedImageUrl);
+              // A new composition replaces the whole set. Keeping an old path or
+              // URL when the payload has none sent the previous guest's image to
+              // this guest's gallery (the extra-copies popup passes null for both).
+              setComposedImagePath(payload?.composedImagePath ?? null);
+              setComposedImageUrl(payload?.composedImageUrl ?? null);
               if (payload?.sessionId) setActiveSessionId(payload.sessionId);
               if (payload?.qrImage) setQrImage(payload.qrImage);
 

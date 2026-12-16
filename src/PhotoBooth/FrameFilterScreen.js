@@ -8,6 +8,8 @@ import { DEFAULT_APPEARANCE } from "../utils/appearance";
 import { useLayout } from "../utils/useLayout";
 import { applyLutToPixels, renderLutPreview, resolveCustomSpec } from "../utils/toneSpec";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, panelStyle, selectionStyle, logoOnEveryScreen } from "../components/booth/boothUi";
+import OperatorPinPad from "../components/booth/OperatorPinPad";
+import { getOperatorPinHash } from "../utils/operatorPin";
 
 /* ---------------------------- Helpers ---------------------------- */
 function formatMoney(amount = 0, currency = "PHP") {
@@ -1263,6 +1265,9 @@ export default function FrameFilterScreen({
   }, [currentEvent, globalSettings]);
 
   const hasCashProvider = useMemo(() => Boolean(business?.payment?.providers?.cash), [business]);
+  // Confirming cash for extra copies is an operator action, behind the operator PIN.
+  const operatorPinHash = getOperatorPinHash(business);
+  const [pinPadOpen, setPinPadOpen] = useState(false);
   const gatewayConfigured = useMemo(() => Boolean(activeGateway && paymentEnabled), [activeGateway, paymentEnabled]);
   const gatewayCurrencyMatch = useMemo(() => {
     if (!activeGateway) return true;
@@ -2399,7 +2404,7 @@ export default function FrameFilterScreen({
                 <p className="text-sm" style={{ color: theme.muted }}>Accept cash and confirm only after the full amount is received.</p>
                 <div style={{ ...TYPE.title, color: theme.text }}>{formatMoney(additionalFee, currency)}</div>
                 <p className="text-xs" style={{ color: theme.muted }}>An operator should confirm the payment before printing.</p>
-                <BoothButton theme={theme} fullWidth loading={isProcessingPayment} onClick={() => confirmAndProceedFromPopup()}>
+                <BoothButton theme={theme} fullWidth loading={isProcessingPayment} onClick={() => setPinPadOpen(true)}>
                   {isProcessingPayment ? "Processing…" : "Confirm payment received → Print"}
                 </BoothButton>
               </div>
@@ -2417,6 +2422,16 @@ export default function FrameFilterScreen({
 
             {error && <div className="mt-3 text-sm text-red-500">{error}</div>}
           </motion.div>
+          <OperatorPinPad
+            open={pinPadOpen}
+            pinHash={operatorPinHash}
+            theme={theme}
+            onCancel={() => setPinPadOpen(false)}
+            onVerified={() => {
+              setPinPadOpen(false);
+              confirmAndProceedFromPopup("cash");
+            }}
+          />
         </div>
       )}
     </div >

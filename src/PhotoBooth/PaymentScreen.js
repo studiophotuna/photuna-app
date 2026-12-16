@@ -7,6 +7,8 @@ import {
   TYPE, SCREEN_MOTION, panelStyle, withAlpha, logoOnEveryScreen,
 } from "../components/booth/boothUi";
 import { normalizeToFileUrl } from "../utils/mediaUrl";
+import OperatorPinPad from "../components/booth/OperatorPinPad";
+import { getOperatorPinHash } from "../utils/operatorPin";
 
 /* ------------------------------- Helpers ------------------------------- */
 function getBridge() {
@@ -224,6 +226,9 @@ export default function PaymentScreen({
     cash:    !!business?.payment?.providers?.cash,
   };
   const cashMode = business?.payment?.cashMode ?? "manual"; // "manual" | "hardware"
+  // Confirming cash is an operator action, so it sits behind the operator PIN.
+  const operatorPinHash = getOperatorPinHash(business);
+  const [pinPadOpen, setPinPadOpen] = useState(false);
   const noProviders = !providers.gateway && !providers.cash;
 
   // If payment is enabled but there's nothing to pick, auto-skip with a notice
@@ -737,7 +742,7 @@ export default function PaymentScreen({
                   <BoothButton
                     theme={theme}
                     size="lg"
-                    onClick={handleCashProceed}
+                    onClick={() => setPinPadOpen(true)}
                     loading={processing}
                     style={{ marginTop: 24 }}
                   >
@@ -785,7 +790,7 @@ export default function PaymentScreen({
                   {/* Operator override — use if hardware glitches */}
                   <button
                     type="button"
-                    onClick={handleCashProceed}
+                    onClick={() => setPinPadOpen(true)}
                     disabled={processing}
                     className="mt-10 text-xs underline opacity-50 disabled:opacity-30"
                     style={{ color: theme.muted, fontFamily: generalFont }}
@@ -889,6 +894,18 @@ export default function PaymentScreen({
         )}
       </div>
 
+      <OperatorPinPad
+        open={pinPadOpen}
+        pinHash={operatorPinHash}
+        theme={theme}
+        isTagalog={isTagalog}
+        title={isTagalog ? "PIN ng operator" : "Operator PIN"}
+        onCancel={() => setPinPadOpen(false)}
+        onVerified={() => {
+          setPinPadOpen(false);
+          handleCashProceed();
+        }}
+      />
     </motion.div>
   );
 }

@@ -18,7 +18,8 @@ export function isValidOperatorPin(pin) {
 
 export async function hashOperatorPin(pin) {
   if (!isValidOperatorPin(pin)) throw new Error("PIN must be 4 to 8 digits.");
-  const subtle = globalThis.crypto?.subtle;
+  // `crypto` is the Web Crypto global in the booth window, iPad and Node 18+.
+  const subtle = typeof crypto !== "undefined" ? crypto.subtle : undefined;
   if (!subtle) throw new Error("Secure hashing is not available on this device.");
   const data = new TextEncoder().encode(`${SALT}${pin}`);
   const digest = await subtle.digest("SHA-256", data);

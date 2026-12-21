@@ -6,6 +6,16 @@ import React, { useEffect, useRef, useState, useMemo, useCallback } from "react"
 import QRCodeSVG from "react-qr-code";
 import QRCodeLib from "qrcode";
 import { DEFAULT_TEMPLATES, DEFAULT_FRAMES } from "../data/defaultTemplates";
+import {
+  SIGNATURE_DESIGNS,
+  hasSignatureAccess,
+  signatureTemplateId,
+  signatureFrameId,
+  isSignatureId,
+  buildSignatureTemplate,
+  buildSignatureFrame,
+  downloadSignatureOverlay,
+} from "../lib/signatureCollection";
 import { supabase } from "../services/supabase.js";
 import { useNavigate } from "react-router-dom";
 import { useLicense } from "../context/LicenseContext";
@@ -724,6 +734,7 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   const [libraryReloading, setLibraryReloading] = useState(false);
   const [galleryQrModal, setGalleryQrModal] = useState(null); // { ev, loading, sessions, error }
   const [sampleFormatFilter, setSampleFormatFilter] = useState("all");
+  const [signatureBusyKey, setSignatureBusyKey] = useState(null); // design key while its overlay downloads
   const [billingCycle, setBillingCycle] = useState("yearly"); // "monthly" | "yearly"
   // Legacy alias so shared UI references still compile
   const accountSaving = profileSaving || passwordSaving || prefsSaving;
@@ -2215,7 +2226,7 @@ This cannot be undone.`
       showToast(`"${tpl.name}" is already in your library`);
       return;
     }
-    if (Number.isFinite(templateLimit) && templateLimit > 0 && templates.length >= templateLimit) {
+    if (Number.isFinite(templateLimit) && templateLimit > 0 && countedTemplateCount >= templateLimit) {
       showToast(`Template limit reached (${templateLimit}). Upgrade your plan for more templates.`);
       return;
     }
@@ -2229,7 +2240,7 @@ This cannot be undone.`
     if (!currentEvent) return;
     let nextTemplates = templates;
     if (!templates.some(t => t.id === tpl.id)) {
-      if (Number.isFinite(templateLimit) && templateLimit > 0 && templates.length >= templateLimit) {
+      if (Number.isFinite(templateLimit) && templateLimit > 0 && countedTemplateCount >= templateLimit) {
         showToast(`Template limit reached (${templateLimit}). Upgrade your plan for more templates.`);
         return;
       }
@@ -2254,6 +2265,71 @@ This cannot be undone.`
       showToast(`"${tpl.name}" applied — shots per session updated to ${templateSlotCount} to match template slots`);
     } else {
       showToast(`"${tpl.name}" applied to ${currentEvent.name}`);
+    }
+  };
+
+  // ── Signature Collection (paid plans) ─────────────────────────────────────
+  // A design the operator already has in their library stays usable after a
+  // subscription lapses; downloading a new one needs an active paid plan, and
+  // Storage refuses the download otherwise.
+  const signatureAccess = hasSignatureAccess(gating);
+
+  const handleApplySignatureDesign = async (design) => {
+    if (!currentEvent || signatureBusyKey) return;
+    const tplId = signatureTemplateId(design);
+    const frmId = signatureFrameId(design);
+    if (currentEvent?.appliedTemplates?.some((t) => t.id === tplId)) {
+      showToast(`"${design.name}" is already applied to ${currentEvent.name}`);
+      return;
+    }
+
+    // No template-limit check: signature designs don't count toward it.
+    const existingTpl = templates.find((t) => t.id === tplId) ?? null;
+
+    let frame = frames.find((f) => f.id === frmId && f.previews?.[design.layout]?.originalDataUrl) ?? null;
+    if (!frame && !signatureAccess) {
+      showToast("The Signature Collection is included with Pro. Subscribe to add new designs.");
+      return;
+    }
+
+    setSignatureBusyKey(design.key);
+    try {
+      if (!frame) {
+        try {
+          const overlay = await downloadSignatureOverlay(supabase, design);
+          frame = buildSignatureFrame(design, overlay);
+        } catch (err) {
+          showToast(
+            err?.code === "not_entitled"
+              ? "Couldn't download this design. Your plan may have just changed — refresh your subscription and try again."
+              : "Couldn't download this design. Check your internet connection and try again."
+          );
+          return;
+        }
+      }
+
+      const tpl = existingTpl ?? buildSignatureTemplate(design);
+      const nextFrames = frames.some((f) => f.id === frmId)
+        ? frames.map((f) => (f.id === frmId ? frame : f))
+        : [frame, ...frames];
+      const nextTemplates = existingTpl ? templates : [tpl, ...templates];
+
+      const evCopy = JSON.parse(JSON.stringify(currentEvent));
+      evCopy.appliedTemplates = evCopy.appliedTemplates ?? [];
+      evCopy.appliedTemplates.push({ id: tpl.id, name: tpl.name, previewMeta: tpl.previewMeta ?? null });
+      const nextEvents = events.map((e) => (e.id === evCopy.id ? evCopy : e));
+
+      await persistAll({ nextTemplates, nextFrames, nextEvents });
+
+      const slotCount = tpl.previewMeta?.slots?.length ?? 0;
+      if (slotCount > numberOfShots) {
+        setNumberOfShots(slotCount);
+        showToast(`"${design.name}" applied — shots per session updated to ${slotCount} to match its openings`);
+      } else {
+        showToast(`"${design.name}" applied to ${currentEvent.name}`);
+      }
+    } finally {
+      setSignatureBusyKey(null);
     }
   };
 
@@ -3538,6 +3614,9 @@ This cannot be undone.`
   const expiresAt = license?.expiresAt ?? 0;
   const eventLimit = Number(gating?.maxEvents || ent?.maxEvents || 1);
   const templateLimit = Number(gating?.templates || ent?.templates || 3);
+  // Signature Collection designs are an included perk, so they never use up
+  // the plan's template allowance.
+  const countedTemplateCount = templates.filter((t) => !isSignatureId(t?.id)).length;
   const galleryAddonEnabled = Boolean(gating?.galleryEnabled || gating?.galleryAddon || ent?.galleryEnabled || ent?.galleryAddon);
   const settingsToSave = sanitizeSettings({
     selectedCameraId,
@@ -3918,7 +3997,7 @@ This cannot be undone.`
 
   // Save from TemplateEditor (persists multi-frame selection + optional apply)
   const handleSaveTemplatePayload = async (payload) => {
-    if (!editingTemplate && Number.isFinite(templateLimit) && templateLimit > 0 && templates.length >= templateLimit) {
+    if (!editingTemplate && Number.isFinite(templateLimit) && templateLimit > 0 && countedTemplateCount >= templateLimit) {
       showToast(`Template limit reached for your current plan (${templateLimit}).`);
       return;
     }
@@ -4633,34 +4712,113 @@ This cannot be undone.`
   // you add from, not a property of the event.
   const renderSampleTemplates = () => (
                     <div className={cardClass}>
-                      <div>
-                        <div className="text-sm font-semibold text-slate-800">Sample Layouts</div>
-                        <p className="mt-1 text-xs text-gray-500">
-                          Ready-made templates and frames. Pick what you want — nothing is added unless you choose it.
-                          Applied layouts only affect <strong>{currentEvent.name}</strong>.
-                        </p>
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <div className="text-sm font-semibold text-slate-800">Sample Layouts</div>
+                          <p className="mt-1 text-xs text-gray-500">
+                            Ready-made templates and frames. Pick what you want — nothing is added unless you choose it.
+                            Applied layouts only affect <strong>{currentEvent.name}</strong>.
+                          </p>
+                        </div>
+                        {/* Print size filter — applies to both lists below */}
+                        <div className="flex flex-shrink-0 items-center gap-1" role="group" aria-label="Print size">
+                          {["all", "4x6", "2x6", "6x4", "6x2"].map((fmt) => (
+                            <button
+                              key={fmt}
+                              type="button"
+                              aria-pressed={sampleFormatFilter === fmt}
+                              onClick={() => setSampleFormatFilter(fmt)}
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition ${
+                                sampleFormatFilter === fmt
+                                  ? "bg-blue-600 text-white"
+                                  : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                              }`}
+                            >
+                              {fmt === "all" ? "All" : fmt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Signature Collection — paid plans only. Locked cards still
+                          show the design so operators can see what Pro includes. */}
+                      <div className="mt-6">
+                        <div className="flex items-start justify-between gap-4 mb-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <div className="text-[11px] font-semibold text-slate-500">Signature Collection</div>
+                              <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white">Pro</span>
+                            </div>
+                            <p className="mt-1 text-xs text-gray-500">
+                              {signatureAccess
+                                ? "20 finished designs, ready to print. Apply one and its frame and photo openings come together. Print a test sheet before an event to check paper margins and cutting."
+                                : gating?.plan === "trial"
+                                  ? "20 finished designs, included with Pro. The free trial doesn't include them."
+                                  : "20 finished designs, included with Pro."}
+                            </p>
+                          </div>
+                          {!signatureAccess && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveMain("subscription")}
+                              className="flex-shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800 transition"
+                            >
+                              See Pro plans
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 snap-x snap-mandatory scroll-smooth">
+                          {SIGNATURE_DESIGNS.filter((d) => sampleFormatFilter === "all" || d.layout === sampleFormatFilter).map((design) => {
+                            const tplId = signatureTemplateId(design);
+                            const alreadyApplied = currentEvent?.appliedTemplates?.some((t) => t.id === tplId) ?? false;
+                            const owned = frames.some((f) => f.id === signatureFrameId(design) && f.previews?.[design.layout]?.originalDataUrl);
+                            const locked = !signatureAccess && !owned;
+                            const busy = signatureBusyKey === design.key;
+                            return (
+                              <div key={design.key} className="w-44 flex-shrink-0 snap-start rounded-xl border border-slate-200 bg-white p-3 flex flex-col gap-2">
+                                <div className="relative h-36 w-full overflow-hidden rounded-lg border border-slate-100 bg-slate-50 flex items-center justify-center">
+                                  <img src={design.thumbnailDataUrl} alt={`${design.name} ${design.layout}`} className={`h-full w-full object-contain ${locked ? "opacity-70" : ""}`} loading="lazy" />
+                                  {locked && (
+                                    <span className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/95 text-slate-700 shadow-sm" title="Included with Pro">
+                                      <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" strokeWidth={2} /><path strokeLinecap="round" strokeWidth={2} d="M8 11V8a4 4 0 118 0v3" /></svg>
+                                    </span>
+                                  )}
+                                </div>
+                                <div>
+                                  <div className="text-xs font-semibold text-slate-800 truncate">{design.name}</div>
+                                  <div className="text-[10px] text-slate-400 truncate">{design.occasion} · {design.slots.length} {design.slots.length === 1 ? "photo" : "photos"} · {design.layout}</div>
+                                </div>
+                                <div className="mt-auto">
+                                  {alreadyApplied ? (
+                                    <span className="inline-flex w-full items-center gap-1 justify-center rounded-lg bg-emerald-50 px-2 py-1.5 text-[10px] font-semibold text-emerald-700">
+                                      <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
+                                      Applied
+                                    </span>
+                                  ) : locked ? (
+                                    <button type="button" onClick={() => setActiveMain("subscription")} className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 transition">
+                                      Included with Pro
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={!!signatureBusyKey}
+                                      onClick={() => handleApplySignatureDesign(design)}
+                                      className="w-full rounded-lg bg-blue-600 px-2 py-1.5 text-[10px] font-semibold text-white hover:bg-blue-700 transition disabled:opacity-60"
+                                    >
+                                      {busy ? "Downloading…" : "Apply"}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
 
                       {/* Sample templates */}
                       <div className="mt-6">
                         <div className="flex items-center justify-between mb-3">
-                          <div className="text-[11px] font-semibold text-slate-500">Templates</div>
-                          {/* Format filter chips */}
-                          <div className="flex items-center gap-1">
-                            {["all", "4x6", "2x6", "6x4", "6x2"].map((fmt) => (
-                              <button
-                                key={fmt}
-                                onClick={() => setSampleFormatFilter(fmt)}
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition ${
-                                  sampleFormatFilter === fmt
-                                    ? "bg-blue-600 text-white"
-                                    : "bg-gray-100 text-gray-500 hover:bg-gray-200"
-                                }`}
-                              >
-                                {fmt === "all" ? "All" : fmt}
-                              </button>
-                            ))}
-                          </div>
+                          <div className="text-[11px] font-semibold text-slate-500">Basic layouts</div>
                         </div>
                         <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 snap-x snap-mandatory scroll-smooth">
                           {DEFAULT_TEMPLATES.filter((tpl) => {
@@ -9803,7 +9961,7 @@ This cannot be undone.`
       setTemplateError("Template name required");
       return;
     }
-    if (!editingTemplate && Number.isFinite(templateLimit) && templateLimit > 0 && templates.length >= templateLimit) {
+    if (!editingTemplate && Number.isFinite(templateLimit) && templateLimit > 0 && countedTemplateCount >= templateLimit) {
       setTemplateError(`Template limit reached for your current plan (${templateLimit}).`);
       return;
     }

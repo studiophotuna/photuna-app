@@ -21,6 +21,11 @@ import { DEFAULT_GUEST_EXPERIENCE, newSurveyQuestion } from "../utils/guestExper
 const realFetch = window.fetch.bind(window);
 window.fetch = (url, opts) => {
   if (!String(url).includes("supabase")) return realFetch(url, opts);
+  // ?sigdir=/some/path serves Signature Collection downloads from a local
+  // folder, so applying a design can be tried without the server.
+  const sig = String(url).match(/\/storage\/v1\/object\/(?:authenticated\/)?signature-frames\/v1\/[^/]+\/([^/?]+)/);
+  const sigDir = new URLSearchParams(window.location.search).get("sigdir");
+  if (sig && sigDir) return realFetch(`${sigDir}/${sig[1]}`);
   console.warn("[demo] blocked server request:", String(url).replace(/^https?:\/\/[^/]+/, "").slice(0, 120));
   return Promise.reject(new TypeError("Demo mode: no server"));
 };
@@ -141,7 +146,7 @@ const license = {
     paymentProvider: demoQuery.get("provider") || null, autoRenews: demoQuery.get("provider") === "paddle",
   },
   signedLicense: null, publicKey: null,
-  gating: { allow: true, plan: demoPlan, galleryEnabled: true },
+  gating: { allow: true, active: true, plan: demoPlan, galleryEnabled: true },
   loading: false,
   refreshLicense: async () => {}, deviceLimit: 5, deviceSeat: { used: 1, limit: 5 }, refreshDeviceSeat: async () => {},
 };

@@ -92,6 +92,11 @@ async function fetchLicenseDirect(userId) {
       expiresAt:     data.expires_at ?? null,
       trialRedeemed: Boolean(data.trial_redeemed),
       trialExpired:  isExpired && plan === 'trial',
+      // Which gateway granted the plan, and whether it renews by itself. Only
+      // Paddle renews automatically; the local gateways are one-off periods.
+      paymentProvider:   data.payment_provider ?? null,
+      autoRenews:        Boolean(data.auto_renews),
+      cancelAtPeriodEnd: Boolean(data.cancel_at_period_end),
       _synthetic:    false,
       entitlements:  isExpired ? {
         watermark: true, maxEvents: 1, templates: 3, prioritySupport: false,

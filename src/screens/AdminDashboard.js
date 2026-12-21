@@ -35,6 +35,10 @@ import EventsWorkspace from "../components/events/EventsWorkspace";
 import GuestFlowPanel from "../components/events/GuestFlowPanel";
 import { sanitizeGuestFlow, GUEST_STEP_LABELS } from "../utils/guestFlow";
 import PageHero from "../components/dashboard/PageHero";
+import {
+  SHOW_BACKUP_SUBSCRIPTION_GATEWAYS, PADDLE_PRICES, LEGACY_PHP_PRICES,
+  PADDLE_CUSTOMER_PORTAL_URL, paddleCheckoutUrl, isPaddleLicense, openInBrowser,
+} from "../lib/subscriptionCheckout";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import {
   ACCENT_COLOR, SURFACE_BG, SURFACE_BORDER, FOCUS_VISIBLE, SECTION_TITLE,
@@ -1932,11 +1936,14 @@ This cannot be undone.`
     showToast("Settings reset to default");
   };
 
-  const prices = {
-    currency: "PHP",
-    monthly: { display: "₱1,800 / mo", amount: 1800 },
-    yearly: { display: "₱950 / mo", amount: 950, annualAmount: 11400, annual: "₱11,400", monthlyEquivalent: "₱950/mo" },
-  };
+  // Subscriptions are sold through Paddle in USD. An operator still on a plan
+  // bought through the local gateways sees the peso price they actually paid.
+  const paidThroughBackupGateway = Boolean(license?.paymentProvider)
+    && !isPaddleLicense(license)
+    && ["monthly", "yearly", "pro_monthly", "pro_yearly", "pro"].includes(license?.plan);
+  const prices = paidThroughBackupGateway ? LEGACY_PHP_PRICES : PADDLE_PRICES;
+  // What the plan cards sell: Paddle, unless the backup gateways are switched on.
+  const salePrices = SHOW_BACKUP_SUBSCRIPTION_GATEWAYS ? LEGACY_PHP_PRICES : PADDLE_PRICES;
 
   const [appMode, setAppMode] = useState(DEFAULT_APP_MODE);
   // Rental
@@ -5190,7 +5197,7 @@ This cannot be undone.`
               <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 flex flex-col">
                 <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">14-day free trial</h4>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-4xl font-black text-slate-900 dark:text-slate-100">₱0</span>
+                  <span className="text-4xl font-black text-slate-900 dark:text-slate-100">Free</span>
                   <span className="text-sm text-slate-400 dark:text-slate-500">no card required</span>
                 </div>
                 <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">Run real events on your own hardware before you pay anything.</p>
@@ -5229,17 +5236,15 @@ This cannot be undone.`
                 <h4 className="text-lg font-bold">Studio Photuna Pro</h4>
                 <div className="mt-2 flex items-baseline gap-3">
                   <span className="text-5xl font-black tracking-tight">
-                    {billingCycle === "yearly" ? "₱950" : "₱1,800"}
+                    {salePrices[billingCycle].headline}
                   </span>
                   <span className="text-lg text-white/70">/mo</span>
                   {billingCycle === "yearly" && (
-                    <span className="text-lg text-white/40 line-through">₱1,800</span>
+                    <span className="text-lg text-white/40 line-through">{salePrices.monthly.headline}</span>
                   )}
                 </div>
                 <p className="mt-3 text-sm text-white/70">
-                  {billingCycle === "yearly"
-                    ? "₱11,400 billed yearly — ₱10,200 less than paying month to month."
-                    : "Billed monthly. Cancel any time."}
+                  {salePrices[billingCycle].note}
                 </p>
                 <div className="mt-5 space-y-2.5 flex-1">
                   {[
@@ -5263,18 +5268,32 @@ This cannot be undone.`
                     <div className="w-full rounded-xl bg-white/20 py-3 text-center text-sm font-bold text-white/80 cursor-default">
                       Current plan — Active
                     </div>
-                    <p className="mt-2 text-center text-[11px] text-white/50">
-                      To change or cancel, email{" "}
-                      <a href="mailto:support@studiophotuna.com" className="underline text-white/70">support@studiophotuna.com</a>
-                    </p>
+                    {isPaddleLicense(license) ? (
+                      <button
+                        type="button"
+                        onClick={() => openInBrowser(PADDLE_CUSTOMER_PORTAL_URL)}
+                        className="mt-2 w-full text-center text-[11px] text-white/70 underline transition hover:text-white"
+                      >
+                        Manage or cancel in the Paddle customer portal
+                      </button>
+                    ) : (
+                      <p className="mt-2 text-center text-[11px] text-white/50">
+                        To change or cancel, email{" "}
+                        <a href="mailto:support@studiophotuna.com" className="underline text-white/70">support@studiophotuna.com</a>
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => openPayMongoPayment("subscription", billingCycle)}
+                    onClick={() => (SHOW_BACKUP_SUBSCRIPTION_GATEWAYS
+                      ? openPayMongoPayment("subscription", billingCycle)
+                      : openPaddleCheckout(billingCycle))}
                     className="mt-6 w-full rounded-xl bg-white py-3.5 text-sm font-bold text-slate-900 transition-colors hover:bg-slate-100 active:scale-[0.98]"
                   >
-                    {billingCycle === "yearly" ? "Choose Yearly" : "Choose Monthly"}
+                    {SHOW_BACKUP_SUBSCRIPTION_GATEWAYS
+                      ? (billingCycle === "yearly" ? "Choose Yearly" : "Choose Monthly")
+                      : (billingCycle === "yearly" ? "Subscribe yearly with Paddle" : "Subscribe monthly with Paddle")}
                   </button>
                 )}
 
@@ -5286,7 +5305,7 @@ This cannot be undone.`
                 {/* Matches the website. The discount field lives inside the
                     PayMongo modal, so this opens the same checkout the CTA
                     does — it exists to make the discount discoverable. */}
-                {!hasPaidPlan && (
+                {!hasPaidPlan && SHOW_BACKUP_SUBSCRIPTION_GATEWAYS && (
                   <button
                     type="button"
                     onClick={() => openPayMongoPayment("subscription", billingCycle)}
@@ -5299,15 +5318,21 @@ This cannot be undone.`
             </div>
 
             <p className="mt-5 text-center text-[11px] text-slate-400 dark:text-slate-500">
-              Prices in PHP. Paying starts a fresh billing period — any time left on your trial or current cycle isn&apos;t carried over.
+              {SHOW_BACKUP_SUBSCRIPTION_GATEWAYS
+                ? "Prices in PHP. Paying starts a fresh billing period — any time left on your trial or current cycle isn't carried over."
+                : "Prices in US dollars. Checkout opens on studiophotuna.com and is handled by Paddle; the plan renews automatically until you cancel. Any time left on your trial isn't carried over."}
             </p>
           </div>
 
           {/* Trust signals */}
           <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} grid grid-cols-1 divide-y divide-slate-100 dark:divide-slate-800 md:grid-cols-3 md:divide-x md:divide-y-0`}>
             {[
-              { title: "Secure billing", desc: "Payments processed securely via PayMongo. Your plan activates automatically once payment is confirmed.", icon: "M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" },
-              { title: "Flexible changes", desc: "Upgrade, downgrade, or cancel anytime based on booth usage and event demand.", icon: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" },
+              { title: "Secure billing", desc: SHOW_BACKUP_SUBSCRIPTION_GATEWAYS
+                ? "Payments processed securely via PayMongo. Your plan activates automatically once payment is confirmed."
+                : "Payments processed securely by Paddle. Your plan activates automatically once payment is confirmed.", icon: "M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" },
+              { title: "Flexible changes", desc: SHOW_BACKUP_SUBSCRIPTION_GATEWAYS
+                ? "Upgrade, downgrade, or cancel anytime based on booth usage and event demand."
+                : "Cancel any time from the Paddle customer portal. You keep Pro until the end of the period you paid for.", icon: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" },
               { title: "Trial friendly", desc: "Start with a 14-day trial when eligible. Switch to a paid plan whenever you're ready.", icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" },
             ].map(({ title, desc, icon }) => (
               <div key={title} className="p-5">
@@ -6450,7 +6475,78 @@ This cannot be undone.`
         </div>
       )}
 
+      {/* ===== PADDLE CHECKOUT (finishes in the browser) ===== */}
+      {paddleCheckout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={closePaddleCheckout}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="paddle-checkout-title"
+            className="w-full max-w-md overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_32px_80px_rgba(0,0,0,0.15)] dark:border-slate-700 dark:bg-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
+              <div>
+                <h3 id="paddle-checkout-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  {paymongoStatus === "confirmed" ? "You're on Pro" : "Finish checkout in your browser"}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Studio Photuna Pro {paddleCheckout.cycle === "yearly" ? "Yearly" : "Monthly"} ·{" "}
+                  {paddleCheckout.cycle === "yearly" ? `${PADDLE_PRICES.yearly.annual} / year` : `${PADDLE_PRICES.monthly.headline} / month`}
+                </p>
+              </div>
+              <button type="button" onClick={closePaddleCheckout} aria-label="Close" className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            </div>
+
+            {paymongoStatus === "confirmed" ? (
+              <div className="flex flex-col items-center gap-3 px-6 py-8 text-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-500/15">
+                  <svg className="h-7 w-7 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                </div>
+                <p className="text-sm text-slate-600 dark:text-slate-300">Payment confirmed and your plan is active. Paddle emails the receipt; it also appears under Billing history.</p>
+                <button type="button" onClick={closePaddleCheckout} className={BTN_PRIMARY}>Done</button>
+              </div>
+            ) : (
+              <div className="space-y-5 px-6 py-5">
+                <ol className="space-y-3 text-sm text-slate-700 dark:text-slate-300">
+                  {[
+                    <>Sign in on studiophotuna.com as <b className="font-semibold text-slate-900 dark:text-slate-100">{user?.email || "this account"}</b>. Use the same account as this app, or the plan lands on a different one.</>,
+                    <>Choose <b className="font-semibold text-slate-900 dark:text-slate-100">{paddleCheckout.cycle === "yearly" ? "Yearly" : "Monthly"}</b> and press the Paddle button. Pay by card or any method Paddle offers.</>,
+                    <>Come back here. Pro switches on by itself once Paddle confirms the payment, usually within a minute.</>,
+                  ].map((step, i) => (
+                    <li key={i} className="flex gap-3">
+                      <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">{i + 1}</span>
+                      <span className="leading-relaxed">{step}</span>
+                    </li>
+                  ))}
+                </ol>
+
+                <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300" role="status">
+                  <span className="h-2 w-2 flex-shrink-0 animate-pulse rounded-full bg-blue-500" />
+                  Waiting for Paddle to confirm the payment…
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => openInBrowser(paddleCheckoutUrl(paddleCheckout.cycle))} className={BTN_GHOST}>
+                    Open checkout again
+                  </button>
+                  <button type="button" onClick={() => runPaymentCheck({ manual: true })} disabled={checkingPayment} className={BTN_PRIMARY}>
+                    {checkingPayment ? "Checking…" : "I've paid — check now"}
+                  </button>
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+                  Closing this window doesn&apos;t cancel anything. If you&apos;ve paid, Pro activates on its own; please don&apos;t pay twice.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ===== PAYMONGO PAYMENT MODAL ===== */}
+      {/* Backup gateway: only reachable while SHOW_BACKUP_SUBSCRIPTION_GATEWAYS is on. */}
       {showPaymongoModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" onClick={closePaymongoModal}>
           <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-[0_32px_80px_rgba(0,0,0,0.15)] overflow-hidden" onClick={(e) => e.stopPropagation()}>
@@ -9033,10 +9129,10 @@ This cannot be undone.`
     }
   };
 
-  const startPaymentPolling = (check) => {
+  const startPaymentPolling = (check, everyMs = 3000) => {
     stopPaymongoPoll();
     paymentCheckRef.current = check;
-    paymongoTimerRef.current = setInterval(() => { runPaymentCheck(); }, 3000);
+    paymongoTimerRef.current = setInterval(() => { runPaymentCheck(); }, everyMs);
   };
 
   // Coming back from the payment page is the strongest signal there is that
@@ -9088,6 +9184,41 @@ This cannot be undone.`
     setDiscountCode("");
     setDiscountResult(null);
     setShowPaymongoModal(true);
+  };
+
+  // ---------------------------
+  // PADDLE SUBSCRIPTION CHECKOUT
+  // ---------------------------
+  // Paddle's checkout only runs on studiophotuna.com, so the operator finishes
+  // it in their browser, signed in with this same account. The app then
+  // watches its own licenses row until the paddle-live webhook activates the
+  // plan; it never grants anything itself.
+  const [paddleCheckout, setPaddleCheckout] = useState(null); // { cycle } while the dialog is open
+
+  const openPaddleCheckout = (cycle) => {
+    stopPaymongoPoll();
+    setPaddleCheckout({ cycle });
+    setPaymongoStatus("polling");
+    openInBrowser(paddleCheckoutUrl(cycle));
+    startPaymentPolling(() => licensingApi.getPaddleSubscriptionStatus(), 5000);
+  };
+
+  const closePaddleCheckout = () => {
+    const check = paymentCheckRef.current;
+    stopPaymongoPoll();
+    paymentCheckRef.current = null;
+    if (check) {
+      check()
+        .then((status) => {
+          if (status?.paid) {
+            showToast?.("Payment confirmed! Activating your plan...");
+            refreshLicense?.();
+          }
+        })
+        .catch(() => {});
+    }
+    setPaddleCheckout(null);
+    setPaymongoStatus("idle");
   };
 
   const proceedToPayPalPayment = async () => {

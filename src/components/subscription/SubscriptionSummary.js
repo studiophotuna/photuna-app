@@ -74,17 +74,28 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
     : plan === "trial"   ? "14-Day Free Trial"
     : "No Active Plan";
 
+  // Paddle renews by itself; the local gateways sold one-off periods. The
+  // caller passes the prices this operator actually pays (USD for Paddle).
+  const paddle = license?.paymentProvider === "paddle";
+  const renews = paddle && license?.autoRenews && !license?.cancelAtPeriodEnd;
+
   const priceDisplay =
-    plan === "yearly"   ? (prices?.yearly?.display ?? "₱950 / mo")
-    : plan === "monthly" ? (prices?.monthly?.display ?? "₱1,800 / mo")
-    : plan === "trial"   ? "₱0"
+    plan === "yearly"   ? (prices?.yearly?.display ?? "-")
+    : plan === "monthly" ? (prices?.monthly?.display ?? "-")
+    : plan === "trial"   ? "Free"
     : "-";
 
   const priceSubtext =
-    plan === "yearly"   ? `${prices?.yearly?.annual ?? "₱11,400"} one-time payment for 12 months`
-    : plan === "monthly" ? "Billed monthly"
+    plan === "yearly"   ? (paddle ? `${prices?.yearly?.annual} billed yearly through Paddle` : `${prices?.yearly?.annual ?? ""} one-time payment for 12 months`)
+    : plan === "monthly" ? (paddle ? `${prices?.monthly?.headline} billed monthly through Paddle` : "Billed monthly")
     : plan === "trial"   ? "No charge during trial"
     : null;
+
+  const dateLabel =
+    plan === "trial" ? "Ends"
+    : renews ? "Renews"
+    : paddle ? "Ends"
+    : "Valid through";
 
   // Events and Templates appear as usage meters below rather than chips —
   // "12 / 20" tells an operator something "20 max" does not.
@@ -117,7 +128,7 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {plan
-              ? (plan === "trial" ? "Ends" : "Renews") + ` ${formatDate(renewOrEnd)}`
+              ? `${dateLabel} ${formatDate(renewOrEnd)}`
               : "You are currently not subscribed to any plan."}
           </p>
         </div>
@@ -165,7 +176,7 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
       {savings > 0 && (
         <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-700">
           <svg className="h-4 w-4 flex-shrink-0 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
-          Save <b>₱{savings.toLocaleString()}</b> (~{savingsPct}%) by switching to Yearly.
+          Save <b>{prices?.symbol ?? ""}{savings.toLocaleString()}</b> (~{savingsPct}%) by switching to Yearly.
         </div>
       )}
     </div>

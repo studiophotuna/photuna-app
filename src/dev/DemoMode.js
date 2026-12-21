@@ -128,9 +128,17 @@ const auth = {
   resendConfirmation: async () => {}, sendPasswordReset: async () => {},
   logout: () => { window.location.href = window.location.pathname; },
 };
+// ?demo&plan=trial|monthly|yearly&provider=paddle previews each Billing state.
+const demoQuery = new URLSearchParams(window.location.search);
+const demoPlan = ["trial", "monthly", "yearly"].includes(demoQuery.get("plan")) ? demoQuery.get("plan") : "yearly";
 const license = {
-  license: { active: true, plan: "yearly" }, signedLicense: null, publicKey: null,
-  gating: { allow: true, plan: "yearly", galleryEnabled: true },
+  license: {
+    active: true, plan: demoPlan, state: "active",
+    expiresAt: new Date(Date.now() + 200 * 86400000).toISOString(),
+    paymentProvider: demoQuery.get("provider") || null, autoRenews: demoQuery.get("provider") === "paddle",
+  },
+  signedLicense: null, publicKey: null,
+  gating: { allow: true, plan: demoPlan, galleryEnabled: true },
   loading: false,
   refreshLicense: async () => {}, deviceLimit: 5, deviceSeat: { used: 1, limit: 5 }, refreshDeviceSeat: async () => {},
 };

@@ -10,10 +10,12 @@
 
 import { supabase } from './supabase.js';
 import { createSettingsSyncCore } from './settingsSyncCore.js';
+import { createSyncBlobs } from './syncBlobs.js';
 
 const PUSH_DEBOUNCE_MS = 2000;
 const REMOTE_SIGNAL_DELAY_MS = 750;
 const META_KEY_PREFIX = 'photuna.syncMeta.v1.';
+const OBJECTS_KEY_PREFIX = 'photuna.syncObjects.v1.';
 
 // Identifies this app instance, so it ignores its own "changed" broadcasts.
 const deviceId = (typeof crypto !== 'undefined' && crypto.randomUUID)
@@ -43,30 +45,22 @@ const metaStore = {
   },
 };
 
-const remote = {
-  async fetch(userId) {
-    const { data, error } = await supabase
-      .from('booth_settings')
-      .select('*')
-      .eq('user_id', userId)
-      .maybeSingle();
-    return { row: data, error };
+// What this device last held for settings/appearance (see settingsSyncCore.js).
+const objectStore = {
+  load(userId) {
+    try {
+      const raw = localStorage.getItem(OBJECTS_KEY_PREFIX + userId);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
   },
-  // Writes only if the row is still the version this device merged against.
-  async update(userId, expectedUpdatedAt, values) {
-    const { data, error } = await supabase
-      .from('booth_settings')
-      .update(values)
-      .eq('user_id', userId)
-      .eq('updated_at', expectedUpdatedAt)
-      .select('updated_at');
-    return { updated: Array.isArray(data) && data.length > 0, error };
-  },
-  async insert(userId, values) {
-    const { error } = await supabase
-      .from('booth_settings')
-      .insert({ user_id: userId, ...values });
-    return { inserted: !error, conflict: error?.code === '23505', error: error?.code === '23505' ? null : error };
+  save(userId, value) {
+    try {
+      localStorage.setItem(OBJECTS_KEY_PREFIX + userId, JSON.stringify(value));
+    } catch (err) {
+      console.warn('[settingsSync] could not save settings fingerprint:', err?.message);
+    }
   },
 };
 
@@ -78,10 +72,126 @@ const storeProxy = new Proxy({}, {
   },
 });
 
+// ── Compact cloud row (v0.4.24+) ────────────────────────────────────────────
+// The row lives in booth_settings_v2 with big strings (images, LUTs) moved to
+// the private sync-blobs bucket; see syncBlobs.js. The first sync of an account
+// copies its old booth_settings row across. Older app versions keep using the
+// old table and never see a blob reference, so they cannot break; their changes
+// reach updated devices once they update too.
+const TABLE = 'booth_settings_v2';
+const LEGACY_TABLE = 'booth_settings';
+const BLOB_BUCKET = 'sync-blobs';
+const DATA_COLUMNS = ['events', 'templates', 'frames', 'palettes', 'tones', 'settings', 'appearance', 'sync_meta'];
+
+const pickData = (row) => Object.fromEntries(DATA_COLUMNS.filter((c) => c in (row || {})).map((c) => [c, row[c]]));
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const blobs = createSyncBlobs({
+  async upload(path, text) {
+    const { error } = await supabase.storage
+      .from(BLOB_BUCKET)
+      .upload(path, new Blob([text], { type: 'text/plain' }), { contentType: 'text/plain', upsert: false });
+    if (!error) return {};
+    const exists = String(error.statusCode ?? error.status ?? '') === '409' || /already exists|duplicate/i.test(error.message || '');
+    return { error, exists };
+  },
+  async download(path) {
+    const { data, error } = await supabase.storage.from(BLOB_BUCKET).download(path);
+    if (error || !data) return { error: error || 'no data' };
+    return { text: await data.text() };
+  },
+  sha256Hex,
+  log: (message) => console.log(`[settingsSync] ${message}`),
+});
+
+// Hash what this device already holds, so reading the row downloads only images
+// added on other devices.
+async function rememberLocal(userId) {
+  const ctx = { userId };
+  const lists = await Promise.all([
+    storeProxy.getEvents?.(ctx), storeProxy.getTemplates?.(ctx), storeProxy.getFrames?.(ctx),
+    storeProxy.getPalettes?.(ctx), storeProxy.getTones?.(ctx), storeProxy.getAppearance?.(ctx),
+  ]);
+  await blobs.remember(lists);
+}
+
+// First sync after updating: copy the old row into the compact table.
+async function seedFromLegacy(userId) {
+  const { data: legacy, error } = await supabase.from(LEGACY_TABLE).select('*').eq('user_id', userId).maybeSingle();
+  if (error) return { error };
+  if (!legacy) return { row: null };
+  const slim = await blobs.dehydrate(userId, pickData(legacy));
+  const inserted = await supabase
+    .from(TABLE)
+    .insert({ user_id: userId, ...slim, synced_at: new Date().toISOString() })
+    .select('*')
+    .single();
+  if (inserted.error?.code === '23505') {
+    // Another device of this account seeded it first.
+    const again = await supabase.from(TABLE).select('*').eq('user_id', userId).maybeSingle();
+    return { row: again.data, error: again.error };
+  }
+  if (inserted.error) return { error: inserted.error };
+  console.log('[settingsSync] moved this account to the compact cloud row');
+  return { row: inserted.data };
+}
+
+const remote = {
+  async fetch(userId) {
+    try {
+      const { data, error } = await supabase.from(TABLE).select('*').eq('user_id', userId).maybeSingle();
+      if (error) return { row: null, error };
+      let row = data;
+      if (!row) {
+        const seeded = await seedFromLegacy(userId);
+        if (seeded.error) return { row: null, error: seeded.error };
+        row = seeded.row;
+        if (!row) return { row: null, error: null };
+      }
+      await rememberLocal(userId);
+      const values = await blobs.hydrate(userId, pickData(row));
+      return { row: { ...row, ...values }, error: null };
+    } catch (err) {
+      return { row: null, error: err };
+    }
+  },
+  // Writes only if the row is still the version this device merged against.
+  async update(userId, expectedUpdatedAt, values) {
+    try {
+      const slim = await blobs.dehydrate(userId, values);
+      const { data, error } = await supabase
+        .from(TABLE)
+        .update(slim)
+        .eq('user_id', userId)
+        .eq('updated_at', expectedUpdatedAt)
+        .select('updated_at');
+      return { updated: Array.isArray(data) && data.length > 0, error };
+    } catch (err) {
+      return { updated: false, error: err };
+    }
+  },
+  async insert(userId, values) {
+    try {
+      const slim = await blobs.dehydrate(userId, values);
+      const { error } = await supabase
+        .from(TABLE)
+        .insert({ user_id: userId, ...slim });
+      return { inserted: !error, conflict: error?.code === '23505', error: error?.code === '23505' ? null : error };
+    } catch (err) {
+      return { inserted: false, conflict: false, error: err };
+    }
+  },
+};
+
 const core = createSettingsSyncCore({
   store: storeProxy,
   remote,
   metaStore,
+  objectStore,
   log: (message) => console.log(`[settingsSync] ${message}`),
 });
 

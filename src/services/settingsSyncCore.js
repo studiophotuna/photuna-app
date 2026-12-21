@@ -53,7 +53,17 @@ function slicesOf(source) {
   return Object.fromEntries(SLICES.map((s) => [s, asArray(source?.[s])]));
 }
 
-export function createSettingsSyncCore({ store, remote, metaStore, now = () => Date.now(), log = () => {} }) {
+// What this device last held for settings/appearance, so it uploads them only
+// after it changes them. Uploading on every sync made two devices with
+// different settings (a camera, a printer) rewrite the row and wake each other
+// forever. Kept per device, never in the shared row.
+const memoryObjectStore = new Map();
+const defaultObjectStore = {
+  load: (id) => memoryObjectStore.get(id) || null,
+  save: (id, value) => { memoryObjectStore.set(id, value); },
+};
+
+export function createSettingsSyncCore({ store, remote, metaStore, objectStore = defaultObjectStore, now = () => Date.now(), log = () => {} }) {
   let userId = null;
   let inFlight = null;
 
@@ -130,14 +140,29 @@ export function createSettingsSyncCore({ store, remote, metaStore, now = () => D
     }
     metaStore.save(userId, merged.meta);
 
+    // Settings and appearance: this device's values win on this device (above),
+    // but it uploads them only if it changed them since its last sync. Otherwise
+    // the cloud keeps the copy last uploaded, so devices with different
+    // settings stop overwriting each other.
+    const held = objectStore.load(userId) || {};
+    const forCloud = (key, mine) => {
+      const cloud = asObject(row?.[key]);
+      const changedHere = held[key] !== stableStringify(local[key]);
+      return !row || isEmptyObject(cloud) || changedHere ? mine : cloud;
+    };
+    const rememberHeld = () => objectStore.save(userId, {
+      settings: stableStringify(settings),
+      appearance: stableStringify(appearance),
+    });
+
     const cloudValues = {
       events: merged.items.events.map(eventForCloud),
       templates: merged.items.templates,
       frames: merged.items.frames,
       palettes: merged.items.palettes,
       tones: merged.items.tones,
-      settings,
-      appearance,
+      settings: forCloud("settings", settings),
+      appearance: forCloud("appearance", appearance),
       sync_meta: merged.meta,
     };
 
@@ -153,6 +178,7 @@ export function createSettingsSyncCore({ store, remote, metaStore, now = () => D
         sync_meta: row.sync_meta ?? null,
       };
       if (stableStringify(cloudValues) === stableStringify(current)) {
+        rememberHeld();
         return { ok: true, pushed: false, changed, items: merged.items };
       }
     }
@@ -169,6 +195,7 @@ export function createSettingsSyncCore({ store, remote, metaStore, now = () => D
       if (result.error) return { ok: false, error: result.error.message || String(result.error), changed };
     }
 
+    rememberHeld();
     return { ok: true, pushed: true, changed, items: merged.items };
   }
 

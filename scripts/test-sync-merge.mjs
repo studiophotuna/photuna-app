@@ -15,7 +15,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const source = path.join(here, "..", "src", "services", "syncMerge.js");
 const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sync-merge-")), "syncMerge.mjs");
 fs.copyFileSync(source, copy);
-const { mergeSync, stampLocalChanges, recordDeletion, reconcileRemoteMeta, emptyMeta, TOMBSTONE_TTL_MS } = await import(pathToFileURL(copy).href);
+const { mergeSync, stableStringify, stampLocalChanges, recordDeletion, reconcileRemoteMeta, emptyMeta, TOMBSTONE_TTL_MS } = await import(pathToFileURL(copy).href);
 
 const results = [];
 function check(name, fn) {
@@ -214,10 +214,19 @@ check("syncing twice changes nothing more (idempotent)", () => {
   assert.deepEqual(twice.items, once.items);
 });
 
-check("this device's item order is kept", () => {
+check("new items on this device come first, then the cloud's order", () => {
   const laptop = device({ templates: [tpl("t3"), tpl("t1"), tpl("t2")] });
   const out = sync(laptop, { items: { ...blank(), templates: [tpl("t1"), tpl("t4")] }, meta: null }, 1000);
-  assert.deepEqual(out.items.templates.map((t) => t.id), ["t3", "t1", "t2", "t4"]);
+  assert.deepEqual(out.items.templates.map((t) => t.id), ["t3", "t2", "t1", "t4"]);
+});
+
+check("two devices with the same items in different orders agree after one sync", () => {
+  const laptop = device({ frames: [tpl("f1"), tpl("f2")] });
+  const booth = device({ frames: [tpl("f2"), tpl("f1")] });
+  const cloud = sync(laptop, emptyCloud(), 1000);
+  const afterBooth = sync(booth, cloud, 2000);
+  assert.deepEqual(afterBooth.items.frames.map((f) => f.id), ["f1", "f2"]);
+  assert.equal(stableStringify(afterBooth.items), stableStringify(cloud.items), "the booth must not need to write");
 });
 
 check("an edit saved by an older app version (no metadata) is not ignored", () => {

@@ -4214,7 +4214,7 @@ This cannot be undone.`
         .order('last_seen_at', { ascending: false });
 
       if (!error) {
-        // Heartbeat is every 30 s. If last_seen_at is >2 min old the booth
+        // Heartbeat is every 60 s. If last_seen_at is >2 min old the booth
         // has stopped sending heartbeats (crash / force-quit) — treat as offline.
         const STALE_MS = 2 * 60 * 1000;
         const now = Date.now();

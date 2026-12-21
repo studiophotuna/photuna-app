@@ -42,13 +42,17 @@ function loadGoogleFont(fontName) {
 export default function PaymentScreen({
   event = null,
   eventId = null,
-  appearance = {},
+  appearance: appearanceProp,
   onCancel = () => { },
   onNext = () => { },
   onBack = () => { },
   onSuccess = null,
   amountDue = 150,
+  nextStep = "PHOTO",      // from the guest flow: what comes after paying
+  prevStep = "TEMPLATE",   // and what Back returns to
 }) {
+  // The booth passes null until its global appearance has loaded.
+  const appearance = appearanceProp || {};
   const api = getBridge();
   const { isPortrait, isUnsupported } = useLayout();
 
@@ -174,18 +178,31 @@ export default function PaymentScreen({
   /* ------------------------------- Language ------------------------------- */
   const langRaw = currentEvent?.settings?.language ?? globalSettings?.language ?? "en";
   const isTagalog =
-    ["tagalog", "tl", "filipino"].includes(String(langRaw).toLowerCase());
+    ["tagalog", "tl", "fil", "filipino"].includes(String(langRaw).toLowerCase());
 
   const t = {
     titleChoose: isTagalog ? "Piliin ang" : "Choose",
     titlePaymentOption: isTagalog ? "Paraan ng Bayad" : "Payment",
-    hintProceed: isTagalog
-      ? "Kapag kumpleto na ang bayad, tutuloy ka sa photo section."
-      : "Once your payment is complete, you'll move on to the photo section, where you'll have a set amount of time to capture your photos.",
+    // Says what really comes next, since operators can move payment in the flow.
+    hintProceed: nextStep === "TEMPLATE"
+      ? (isTagalog
+        ? "Kapag kumpleto na ang bayad, pipili ka ng template at saka kukuha ng mga litrato."
+        : "Once your payment is complete, you'll choose your template and then take your photos.")
+      : nextStep === "FRAME_FILTER"
+        ? (isTagalog
+          ? "Kapag kumpleto na ang bayad, pipili ka ng frame at ipi-print na ang iyong mga litrato."
+          : "Once your payment is complete, you'll pick a frame and your photos will print.")
+        : (isTagalog
+          ? "Kapag kumpleto na ang bayad, tutuloy ka sa photo section."
+          : "Once your payment is complete, you'll move on to the photo section, where you'll have a set amount of time to capture your photos."),
     nonRefundable: isTagalog
       ? "Ang mga bayad ay hindi na maibabalik. Kapag matagumpay, kumpletuhin ang buong photobooth experience."
       : "Please note that payments are non-refundable. Once your payment is successful, we invite you to enjoy and complete the full photo booth experience.",
-    backToTemplates: isTagalog ? "Bumalik sa Template Screen" : "Back to Template Screen",
+    backToTemplates: prevStep === "TEMPLATE"
+      ? (isTagalog ? "Bumalik sa Template Screen" : "Back to Template Screen")
+      : prevStep === "TEMPLATE_SELECT"
+        ? (isTagalog ? "Bumalik sa iyong mga litrato" : "Back to your photos")
+        : (isTagalog ? "Bumalik" : "Back"),
     totalAmount: isTagalog ? "Kabuuang halaga" : "Total amount",
     cashTitle: isTagalog ? "Bayad" : "Payment",
     cashInstruction: isTagalog

@@ -27,6 +27,7 @@ import {
   sha256Hex,
   safeJobId,
 } from "../utils/guestExperience";
+import { buildGuestFlow, nextInFlow, prevInFlow, sanitizeGuestFlow } from "../utils/guestFlow";
 
 /** Local defaults matching AdminDashboard */
 const DEFAULT_SCREEN_TIMERS = {
@@ -200,6 +201,35 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
   const guestLang = selectedEvent?.settings?.language ?? "en";
   const disclaimer = activeDisclaimer(guestExperience, guestLang);
   const surveyQuestions = askableQuestions(guestExperience);
+
+  // ---- Guest flow: the order of screens for this event (Event → Guest flow) ----
+  // Rebuilt every render from the event, so the booth always follows what the
+  // operator saved. Events without a saved flow get the original order.
+  const guestFlow = sanitizeGuestFlow(selectedEvent?.settings?.guestFlow);
+  // A guest who has paid must never lose the session to a timeout.
+  const paidRef = useRef(false);
+
+  // Survey answers. Sent once per session, from the survey screen or, when the
+  // survey sits beside the QR, when printing ends.
+  const surveyAnswersRef = useRef([]);
+  const surveySentRef = useRef(false);
+  const [surveyPanelOpen, setSurveyPanelOpen] = useState(true);
+  const sendSurveyAnswers = (answers) => {
+    if (surveySentRef.current) return;
+    surveySentRef.current = true;
+    const sessionId = activeSessionId || session?.sessionId;
+    if (answers.length > 0 && sessionId && sessionId !== "default") {
+      queueGuestRecord("survey", safeJobId("survey", sessionId), {
+        sessionId,
+        eventId: selectedEvent?.id || activeEventId || "unknown",
+        surveyVersion: surveyVersion(surveyQuestions),
+        answers,
+        submittedAt: new Date().toISOString(),
+      }).then((res) => {
+        if (!res?.ok) console.warn("[PhotoBooth] survey answers could not be saved:", res?.error);
+      });
+    }
+  };
 
   // Consent is given before the session exists. It is recorded against the
   // session once one is created, so the record matches that session's gallery
@@ -425,6 +455,9 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
         retakes: retakenIndices.length,
         durationSec,
         offlineMode,
+        // Where an abandoned session stopped, for the drop-off report, and
+        // whether the guest had already paid (the operator may owe a refund).
+        ...(completed ? {} : { lastStep: screen, ...(paidRef.current ? { paidUnfinished: true } : {}) }),
       };
 
       // Business sessions include full revenue analytics; rental sessions do not.
@@ -463,13 +496,18 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
   // Restart session and clear persisted retakenIndices for active event
   const restartSession = async () => {
     // If photos were taken but the session was never recorded (user abandoned), record it now
-    if (!sessionRecordedRef.current && photos.length > 0) {
+    if (!sessionRecordedRef.current && (photos.length > 0 || paidRef.current)) {
       await recordSession(false);
     }
 
     sessionRecordedRef.current = false;
     sessionStartTimeRef.current = null;
     pendingConsentRef.current = null;
+    paidRef.current = false;
+    surveyAnswersRef.current = [];
+    surveySentRef.current = false;
+    setSurveyPanelOpen(true);
+    setGalleryUploadMode("system");
     setSessionPricing(null);
     setSessionPayment(null);
     setSessionQuantity(1);
@@ -546,6 +584,52 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
     return null;
   };
 
+  const flowSequence = buildGuestFlow(guestFlow, {
+    consent: selectedEvent?.settings?.consentEnabled !== false,
+    payment: wantsPayment(selectedEvent),
+    storage: selectedEvent?.settings?.storageChoiceEnabled === true,
+    survey: surveyQuestions.length > 0,
+  });
+  const applied = Array.isArray(selectedEvent?.appliedTemplates) ? selectedEvent.appliedTemplates : [];
+
+  // Choose a template and continue (the same work as a guest tapping one).
+  const pickTemplate = async (tpl) => {
+    const fullTpl = await loadFullTemplate(tpl);
+    setSelectedTemplate(fullTpl);
+    // Create preview session (with template layout) before PHOTO
+    await ensurePreviewSession(fullTpl);
+    goNext("TEMPLATE");
+  };
+
+  // Move to the step after `from`. Smart skips happen here, so every path into
+  // a skippable step is covered.
+  const goNext = (from) => {
+    const next = nextInFlow(flowSequence, from);
+    if (next === "PHOTO" && !sessionStartTimeRef.current) sessionStartTimeRef.current = Date.now();
+    if (next === "TEMPLATE" && guestFlow.smartSkips && applied.length === 1) {
+      pickTemplate(applied[0]);
+      return;
+    }
+    setScreen(next);
+  };
+
+  // Guest-facing progress, counting only the steps this session will show.
+  // Arrange photos is skipped when the shots exactly fill the template, which
+  // happens whenever the event's shot count is no more than its slots. Before a
+  // template is chosen, count it as skipped only if that holds for every
+  // template the event offers, so the step total doesn't jump mid-session.
+  const slotsOf = (tpl) => (tpl?.previewMeta?.slots ?? []).filter((sl) => !sl.sourceSlotId).length;
+  const shotsSetting = deriveSettings(selectedEvent).numberOfShots;
+  const fills = (tpl) => slotsOf(tpl) > 0 && shotsSetting <= slotsOf(tpl);
+  const arrangeSkipped = guestFlow.smartSkips && (selectedTemplate
+    ? fills(selectedTemplate)
+    : applied.length > 0 && applied.every(fills));
+  const progressSteps = flowSequence.filter((s) => s !== "WELCOME" && s !== "THANK_YOU"
+    && !(s === "TEMPLATE" && guestFlow.smartSkips && applied.length === 1)
+    && !(s === "TEMPLATE_SELECT" && arrangeSkipped));
+  const progressScreen = screen === "RETAKE" || screen === "PHOTO_RETAKE" ? "PHOTO" : screen;
+  const progressIndex = progressSteps.indexOf(progressScreen);
+
   // ===== Derived, per-event, per-screen values =====
   const effective = deriveSettings(selectedEvent);
   const paymentTimer = effective.timers.payment;
@@ -592,8 +676,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
               onNext={boothLocked ? undefined : () => {
                 // A new guest: never carry the previous guest's consent forward.
                 pendingConsentRef.current = null;
-                const skipConsent = selectedEvent?.settings?.consentEnabled === false;
-                setScreen(skipConsent ? "TEMPLATE" : "CONSENT");
+                goNext("WELCOME");
               }}
             />
             {boothLocked && (
@@ -647,7 +730,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
                 boothId: selectedEvent?.boothId || null,
               };
               setConsentTick((n) => n + 1);
-              setScreen("TEMPLATE");
+              goNext("CONSENT");
             }}
           />
         )}
@@ -660,23 +743,20 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             frames={frames}
             selectedFrame={selectedFrame}
             cameraStreamRef={cameraStreamRef}
+            paymentNext={flowSequence.slice(flowSequence.indexOf("TEMPLATE"), flowSequence.indexOf("PHOTO")).includes("PAYMENT")}
             onSelectFrame={setSelectedFrame}
-            onCancel={() => setScreen("WELCOME")}
+            onCancel={() => {
+              // A paid guest keeps their session: take the first template instead.
+              if (paidRef.current && applied.length > 0) { pickTemplate(applied[0]); return; }
+              setScreen("WELCOME");
+            }}
             onNext={async () => {
               // Create preview session before entering PHOTO
               await ensurePreviewSession(selectedTemplate);
               sessionStartTimeRef.current = Date.now();
-              wantsPayment(selectedEvent) ? setScreen("PAYMENT") : setScreen("PHOTO");
+              goNext("TEMPLATE");
             }}
-            onSelect={async (tpl) => {
-              const fullTpl = await loadFullTemplate(tpl);
-              setSelectedTemplate(fullTpl);
-
-              // Create preview session (with template layout) before PHOTO
-              await ensurePreviewSession(fullTpl);
-              wantsPayment(selectedEvent) ? setScreen("PAYMENT") : setScreen("PHOTO");
-
-            }}
+            onSelect={pickTemplate}
             onApplyTemplate={(tpl) => {
               try {
                 const evId = activeEventId;
@@ -710,13 +790,21 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             appearance={appearance}
 
             onNext={async () => {
-              await ensurePreviewSession(selectedTemplate);
-              sessionStartTimeRef.current = Date.now();
-              setScreen("PHOTO");
+              paidRef.current = true;
+              // The preview session needs the template's layout, so it is only
+              // created here when the template is already chosen.
+              if (selectedTemplate) await ensurePreviewSession(selectedTemplate);
+              if (guestFlow.payment !== "afterPhotos") sessionStartTimeRef.current = sessionStartTimeRef.current || Date.now();
+              goNext("PAYMENT");
             }}
 
-            onCancel={() => setScreen("WELCOME")}
-            onBack={() => setScreen("TEMPLATE")}
+            nextStep={nextInFlow(flowSequence, "PAYMENT")}
+            prevStep={prevInFlow(flowSequence, "PAYMENT")}
+            onCancel={() => (guestFlow.payment === "afterPhotos" ? restartSession() : setScreen("WELCOME"))}
+            onBack={() => {
+              const prev = prevInFlow(flowSequence, "PAYMENT");
+              setScreen(prev === "CONSENT" ? "WELCOME" : prev);
+            }}
             // amountDue is only a fallback; PaymentScreen computes total from event.settings.business
             amountDue={selectedEvent?.settings?.price ?? 150}
           />
@@ -833,6 +921,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             countdownStart={selectTimer}
             frame={selectedEvent?.appliedFrame ?? selectedEvent?.frame ?? selectedFrame}
             template={selectedTemplate ?? null}
+            autoArrange={guestFlow.smartSkips}
             onBack={() => setScreen("FRAME_FILTER")}
             onNext={async (payload) => {
               const fullTpl = await loadFullTemplate(payload.templateId);
@@ -892,7 +981,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
                 },
               });
 
-              setScreen("FRAME_FILTER");
+              goNext("TEMPLATE_SELECT");
             }}
           />
         )}
@@ -942,9 +1031,11 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
               if (payload?.selectedFrameStyleId) setSessionFrameStyle(payload.selectedFrameStyleId);
 
               setGalleryQrUrl(null);
-              setGalleryUploadMode("system");
-              const skipStorageChoice = selectedEvent?.settings?.storageChoiceEnabled !== true;
-              setScreen(skipStorageChoice ? "PRINT" : "STORAGE_CHOICE");
+              // A guest who already chose where to save (before the camera) keeps it.
+              if (flowSequence.indexOf("STORAGE_CHOICE") < 0 || flowSequence.indexOf("STORAGE_CHOICE") > flowSequence.indexOf("FRAME_FILTER")) {
+                setGalleryUploadMode("system");
+              }
+              goNext("FRAME_FILTER");
             }}
             onCancel={() => setScreen("TEMPLATE_SELECT")}
           />
@@ -964,7 +1055,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             galleryOptionDisabled={Boolean(selectedEvent?.settings?.galleryOptionDisabled)}
             onSelect={(mode) => {
               setGalleryUploadMode(mode);
-              setScreen("PRINT");
+              goNext("STORAGE_CHOICE");
             }}
           />
         )}
@@ -1011,9 +1102,23 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
               label: selectedEvent?.settings?.operatorStorageLabel || "Our Storage",
             }}
             onPrintComplete={() => { }}
+            sidePanel={guestFlow.survey === "duringPrint" && surveyQuestions.length > 0 && surveyPanelOpen ? (
+              <SurveyScreen
+                key="survey-inline"
+                embedded
+                event={selectedEvent}
+                title={guestExperience.survey.title}
+                questions={surveyQuestions}
+                lang={guestLang}
+                onChange={(answers) => { surveyAnswersRef.current = answers; }}
+                onDone={(answers) => { sendSurveyAnswers(answers); setSurveyPanelOpen(false); }}
+              />
+            ) : null}
             onNextPage={() => {
+              // Keep whatever was answered beside the QR when printing ends.
+              if (guestFlow.survey === "duringPrint") sendSurveyAnswers(surveyAnswersRef.current);
               recordSession(true);
-              setScreen(surveyQuestions.length > 0 ? "SURVEY" : "THANK_YOU");
+              goNext("PRINT");
             }}
           />
         )}
@@ -1026,19 +1131,8 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             questions={surveyQuestions}
             lang={guestLang}
             onDone={(answers) => {
-              const sessionId = activeSessionId || session?.sessionId;
-              if (answers.length > 0 && sessionId && sessionId !== "default") {
-                queueGuestRecord("survey", safeJobId("survey", sessionId), {
-                  sessionId,
-                  eventId: selectedEvent?.id || activeEventId || "unknown",
-                  surveyVersion: surveyVersion(surveyQuestions),
-                  answers,
-                  submittedAt: new Date().toISOString(),
-                }).then((res) => {
-                  if (!res?.ok) console.warn("[PhotoBooth] survey answers could not be saved:", res?.error);
-                });
-              }
-              setScreen("THANK_YOU");
+              sendSurveyAnswers(answers);
+              goNext("SURVEY");
             }}
           />
         )}
@@ -1057,6 +1151,26 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
           />
         )}
       </AnimatePresence>
+
+      {guestFlow.showProgress && progressIndex >= 0 && (
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center"
+          role="status"
+          aria-label={`Step ${progressIndex + 1} of ${progressSteps.length}`}
+        >
+          <div className="flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 backdrop-blur-sm">
+            {progressSteps.map((s, i) => (
+              <span
+                key={s}
+                className={`h-1.5 rounded-full transition-all ${i === progressIndex ? "w-5 bg-white" : i < progressIndex ? "w-1.5 bg-white/80" : "w-1.5 bg-white/35"}`}
+              />
+            ))}
+            <span className="ml-1.5 text-[11px] font-medium tabular-nums text-white/85">
+              {progressIndex + 1} / {progressSteps.length}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

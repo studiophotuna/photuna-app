@@ -36,6 +36,10 @@ import GuestFlowPanel from "../components/events/GuestFlowPanel";
 import { sanitizeGuestFlow, GUEST_STEP_LABELS } from "../utils/guestFlow";
 import PageHero from "../components/dashboard/PageHero";
 import {
+  GATEWAY_SUPPORTED_CURRENCIES, CURRENCY_GROUPS, gatewaySupportsCurrency, gatewayName,
+  paymentSetupProblem, eventPaymentProblem,
+} from "../lib/gatewayCurrencies";
+import {
   SHOW_BACKUP_SUBSCRIPTION_GATEWAYS, PADDLE_PRICES, LEGACY_PHP_PRICES,
   PADDLE_CUSTOMER_PORTAL_URL, paddleCheckoutUrl, isPaddleLicense, openInBrowser,
 } from "../lib/subscriptionCheckout";
@@ -530,13 +534,6 @@ function notify(showToast, message) {
   showToast?.(message);
 }
 
-// Currencies each payment gateway supports — used to warn/disable when currency doesn't match
-const GATEWAY_SUPPORTED_CURRENCIES = {
-  paymongo: ["PHP"],
-  xendit:   ["PHP"],  // Xendit default; other currencies require account approval from Xendit
-  stripe:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "TRY", "SGD", "MYR", "THB", "JPY", "KRW", "INR", "HKD", "TWD", "CNY", "AUD", "CAD", "NZD"],
-  paypal:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "HUF", "CZK", "MYR", "PHP", "SGD", "THB", "TWD", "JPY", "AUD", "CAD", "NZD", "HKD"],
-};
 
 // Payment gateway default method selections — module-level so useState initializers can reference them
 const DEFAULT_PAYMONGO_PROVIDERS = { gcash: true, maya: false, grabpay: false, card: false };
@@ -3620,6 +3617,11 @@ This cannot be undone.`
   const trialEligible = !hasPaidPlan && !alreadyRedeemedOrExpired;
   // Payment gateway availability
   const anyProviderConfigured = paymongoConfigured || stripeConfigured || xenditConfigured || paypalConfigured;
+  // The open event's gateway and currency, as currently edited.
+  const sessionPaymentProblem = paymentSetupProblem({ appMode, paymentEnabled, gateway: activeProvider, currency });
+  // While a gateway is chosen, the currency picker offers only what it can take.
+  const currencyLockedTo = appMode === "business" && paymentEnabled && activeProvider ? activeProvider : null;
+
   const activeProviderIsTest =
     (activeProvider === "paymongo" && paymongoTestMode) ||
     (activeProvider === "xendit" && xenditTestMode) ||
@@ -6005,6 +6007,11 @@ This cannot be undone.`
 
         const selected = PROVIDERS.find((p) => p.key === activeProvider) || null;
         const paidEvents = events.filter((e) => e.settings?.business?.paymentEnabled);
+        // Paid events whose currency the chosen gateway can't take. The open
+        // event is judged on its live edits, the rest on what they saved.
+        const currencyProblems = events
+          .map((e) => ({ ev: e, problem: currentEvent?.id === e.id ? sessionPaymentProblem : eventPaymentProblem(e) }))
+          .filter((x) => x.problem);
 
         /* Selecting a gateway is an account decision, but it has always been
            stored inside the open event's settings.business. Writing it to every
@@ -6036,7 +6043,7 @@ This cannot be undone.`
           Boolean(selected?.configured),
           paidEvents.length > 0,
         ];
-        const liveReady = stepDone.every(Boolean) && !(selected?.testMode);
+        const liveReady = stepDone.every(Boolean) && !(selected?.testMode) && currencyProblems.length === 0;
 
         /* A plain function, deliberately not a component: declaring a component
            inside render gives it a new type every pass, which would remount the
@@ -6080,12 +6087,28 @@ This cannot be undone.`
               Three things have to be true before a guest can be charged. Each one is ticked off below as you complete it.
             </p>
 
+            {currencyProblems.length > 0 && (
+              <div role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+                <p className="font-semibold">
+                  {currencyProblems.length === 1 ? "1 paid event" : `${currencyProblems.length} paid events`} can&apos;t take payments as set up
+                </p>
+                <ul className="mt-1.5 space-y-0.5 text-xs">
+                  {currencyProblems.slice(0, 5).map(({ ev, problem }) => (
+                    <li key={ev.id}><b className="font-semibold">{ev.name || "Untitled event"}</b>: {gatewayName(problem.gateway)} can&apos;t take {problem.currency}.</li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs leading-relaxed">
+                  Choose a gateway below that takes that currency, or change the currency in Events → Session → Pricing. These events can&apos;t start the booth until then.
+                </p>
+              </div>
+            )}
+
             <div className="mt-7">
               {/* ── 1 · Provider ── */}
               {step(
                 0,
                 "Choose a gateway",
-                "One at a time, for the whole account. Gateways that cannot settle in your pricing currency are unavailable.",
+                "One at a time, for the whole account. Gateways that cannot take the open event's currency (set in Events → Session → Pricing) are unavailable.",
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {PROVIDERS.map((p) => {
                     const isActive = activeProvider === p.key;
@@ -6145,7 +6168,7 @@ This cannot be undone.`
                         {!currencyMatch && (
                           <p className="mt-2.5 text-[10px] leading-snug text-red-500 dark:text-red-400">
                             {p.key === "xendit"
-                              ? `Xendit accounts default to PHP. Switch your pricing currency to PHP, or ask Xendit to enable ${currency}.`
+                              ? `Xendit accounts default to PHP. Switch the event currency to PHP in Events → Session → Pricing, or ask Xendit to enable ${currency}.`
                               : `Cannot settle in ${currency}. Supports ${(GATEWAY_SUPPORTED_CURRENCIES[p.key] ?? []).join(", ")}.`}
                           </p>
                         )}
@@ -6312,11 +6335,13 @@ This cannot be undone.`
                     </div>
                     <div className={`text-xs font-semibold ${
                       !selected ? "text-slate-400 dark:text-slate-500"
+                        : currencyProblems.length > 0 ? "text-red-600 dark:text-red-400"
                         : !selected.configured ? "text-amber-600 dark:text-amber-400"
                         : selected.testMode ? "text-amber-600 dark:text-amber-400"
                         : "text-emerald-600 dark:text-emerald-400"
                     }`}>
                       {!selected ? "Not selected"
+                        : currencyProblems.length > 0 ? "Currency not supported"
                         : !selected.configured ? "Keys needed"
                         : selected.testMode ? selected.testLabel
                         : "Live"}
@@ -8861,6 +8886,16 @@ This cannot be undone.`
         ...evCopy,
         settings: { ...(evCopy.settings || {}), ...(isOpenEvent ? settingsToSave : boothOnly) },
       };
+      // A gateway that can't charge in the event's currency would leave
+      // guests unable to pay, so the booth doesn't start until it's fixed.
+      const paymentProblem = eventPaymentProblem(mergedEvent);
+      if (paymentProblem) {
+        showToast?.(`Can't start the booth: ${paymentProblem.message}`);
+        setCurrentEvent(evCopy);
+        setActiveMain("dashboard");
+        setActiveSub("controls");
+        return;
+      }
       const updatedEvents = events.map((item) =>
         item.id === mergedEvent.id ? mergedEvent : item
       );
@@ -10124,6 +10159,18 @@ This cannot be undone.`
                                 ...evCopy,
                                 settings: { ...(evCopy.settings || {}), ...settingsToSave },
                               };
+
+                              const paymentProblem = paymentSetupProblem({
+                                appMode: mergedEvent.settings?.appMode,
+                                paymentEnabled: mergedEvent.settings?.business?.paymentEnabled,
+                                gateway: mergedEvent.settings?.business?.activeProvider,
+                                currency: mergedEvent.settings?.business?.pricing?.currency,
+                              });
+                              if (paymentProblem) {
+                                showToast?.(`Can't start the booth: ${paymentProblem.message}`);
+                                setActiveSub("controls");
+                                return;
+                              }
                               const updatedEvents = events.map((item) =>
                                 item.id === mergedEvent.id ? mergedEvent : item
                               );
@@ -11709,54 +11756,6 @@ This cannot be undone.`
                               </select>
                             </label>
 
-                            <label className="block text-xs text-gray-700 dark:text-slate-300">
-                              Currency
-                              <select
-                                value={currency}
-                                onChange={(e) => setCurrency(e.target.value)}
-                                className={`${SURFACE_BG} ${SURFACE_BORDER} ${INPUT_RADIUS} px-3 py-2 mt-1 w-full`}
-                              >
-                                <optgroup label="Southeast Asia">
-                                  <option value="PHP">PHP — Philippine Peso</option>
-                                  <option value="SGD">SGD — Singapore Dollar</option>
-                                  <option value="MYR">MYR — Malaysian Ringgit</option>
-                                  <option value="THB">THB — Thai Baht</option>
-                                  <option value="IDR">IDR — Indonesian Rupiah</option>
-                                </optgroup>
-                                <optgroup label="East Asia">
-                                  <option value="JPY">JPY — Japanese Yen</option>
-                                  <option value="KRW">KRW — South Korean Won</option>
-                                  <option value="HKD">HKD — Hong Kong Dollar</option>
-                                  <option value="TWD">TWD — New Taiwan Dollar</option>
-                                  <option value="CNY">CNY — Chinese Yuan</option>
-                                </optgroup>
-                                <optgroup label="South Asia">
-                                  <option value="INR">INR — Indian Rupee</option>
-                                </optgroup>
-                                <optgroup label="Americas">
-                                  <option value="USD">USD — US Dollar</option>
-                                  <option value="CAD">CAD — Canadian Dollar</option>
-                                </optgroup>
-                                <optgroup label="Europe">
-                                  <option value="EUR">EUR — Euro</option>
-                                  <option value="GBP">GBP — British Pound</option>
-                                  <option value="CHF">CHF — Swiss Franc</option>
-                                  <option value="SEK">SEK — Swedish Krona</option>
-                                  <option value="NOK">NOK — Norwegian Krone</option>
-                                  <option value="DKK">DKK — Danish Krone</option>
-                                  <option value="PLN">PLN — Polish Zloty</option>
-                                  <option value="CZK">CZK — Czech Koruna</option>
-                                  <option value="HUF">HUF — Hungarian Forint</option>
-                                  <option value="RON">RON — Romanian Leu</option>
-                                  <option value="BGN">BGN — Bulgarian Lev</option>
-                                  <option value="TRY">TRY — Turkish Lira</option>
-                                </optgroup>
-                                <optgroup label="Oceania">
-                                  <option value="AUD">AUD — Australian Dollar</option>
-                                  <option value="NZD">NZD — New Zealand Dollar</option>
-                                </optgroup>
-                              </select>
-                            </label>
                           </div>
                         </div>
 
@@ -14354,6 +14353,39 @@ This cannot be undone.`
                               <CardHeading title="Pricing" description="What guests pay for a session and for extra prints." />
                             </div>
                             <div className="mt-2">
+                              <SettingRow
+                                label="Currency"
+                                description={currencyLockedTo
+                                  ? `The prices below are in this currency. Only currencies ${gatewayName(currencyLockedTo)} can take are available.`
+                                  : "The prices below are in this currency. With cash only, any currency works."}
+                                htmlFor="price-currency"
+                              >
+                                <select
+                                  id="price-currency"
+                                  value={currency}
+                                  onChange={(e) => setCurrency(e.target.value)}
+                                  className={`${SURFACE_BG} ${SURFACE_BORDER} ${INPUT_RADIUS} w-72 px-3 py-2 text-sm`}
+                                >
+                                  {CURRENCY_GROUPS.map(([group, list]) => (
+                                    <optgroup key={group} label={group}>
+                                      {list.map(([code, name]) => {
+                                        const usable = gatewaySupportsCurrency(currencyLockedTo, code);
+                                        return (
+                                          <option key={code} value={code} disabled={!usable && code !== currency}>
+                                            {code} — {name}{usable ? "" : ` (not with ${gatewayName(currencyLockedTo)})`}
+                                          </option>
+                                        );
+                                      })}
+                                    </optgroup>
+                                  ))}
+                                </select>
+                              </SettingRow>
+                              {sessionPaymentProblem && (
+                                <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs leading-relaxed text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                                  <svg className="mt-px h-4 w-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" /></svg>
+                                  <span>{sessionPaymentProblem.message} Until then the booth won&apos;t start.</span>
+                                </div>
+                              )}
                               <SettingRow label="Price per session" description="Charged once per guest session." htmlFor="price-session">
                                 <SettingNumber id="price-session" prefix={currency} min={0} step="0.01" width="w-28" value={pricePerSession} onChange={(v) => setPricePerSession(Number(v))} />
                               </SettingRow>

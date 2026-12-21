@@ -317,7 +317,12 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
     const business = cfg.business || {};
     const enabled = !!business.paymentEnabled;
     const providers = business.payment?.providers || {};
+    // A chosen gateway counts on its own. It used to be ignored here, so a
+    // PayPal, Stripe or Xendit booth with cash off could drop the payment step
+    // and give the session away; the payment screen now decides what the guest
+    // can actually use, and stops if the setup can't take payment.
     const anyProvider =
+      !!business.activeProvider ||
       !!providers.cash || !!providers.gcash || !!providers.maya || !!providers.grabpay || !!providers.card || !!providers.stripe;
 
     // Only do payment in Business mode, with payment enabled AND at least one provider toggled on

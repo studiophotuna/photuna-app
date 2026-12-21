@@ -7,6 +7,7 @@ import { loadGoogleFont } from "../utils/fontLoader";
 import { DEFAULT_APPEARANCE } from "../utils/appearance";
 import { useLayout } from "../utils/useLayout";
 import { applyLutToPixels, renderLutPreview, resolveCustomSpec } from "../utils/toneSpec";
+import { GATEWAY_SUPPORTED_CURRENCIES } from "../lib/gatewayCurrencies";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, panelStyle, selectionStyle, logoOnEveryScreen } from "../components/booth/boothUi";
 
 /* ---------------------------- Helpers ---------------------------- */
@@ -130,12 +131,6 @@ const FRAMES = [
 const resolvedWidth = 1200;
 const resolvedHeight = 1800;
 
-const GATEWAY_SUPPORTED_CURRENCIES = {
-  paymongo: ["PHP"],
-  xendit:   ["IDR", "PHP", "SGD", "USD", "MYR", "VND"],
-  stripe:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "TRY", "SGD", "MYR", "THB", "JPY", "KRW", "INR", "HKD", "TWD", "CNY", "AUD", "CAD", "NZD"],
-  paypal:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "HUF", "CZK", "MYR", "PHP", "SGD", "THB", "TWD", "JPY", "AUD", "CAD", "NZD", "HKD"],
-};
 
 // Same mapping you use in AdminDashboard
 function mapFrameNameToStyleId(name = "") {
@@ -1723,6 +1718,13 @@ export default function FrameFilterScreen({
       return;
     }
 
+    // A gateway that can't take this currency is a setup fault, not "no
+    // payment": without cash there is no way to pay, so nothing prints free.
+    if (gatewayConfigured && !gatewayCurrencyMatch && !hasCashProvider) {
+      setError("Payment isn't set up correctly for extra copies. Please ask the booth staff.");
+      return;
+    }
+
     const resolvedMethod = forcedMethod ?? paymentMethod;
 
     if (!resolvedMethod && (hasCashProvider || hasGatewayProvider)) {
@@ -2309,8 +2311,17 @@ export default function FrameFilterScreen({
               </div>
             )}
 
+            {/* Gateway set up for a currency it can't take, and no cash */}
+            {!hasCashProvider && gatewayConfigured && !gatewayCurrencyMatch && (
+              <div className="flex flex-col items-center gap-3 py-2 text-center" role="alert">
+                <p className="text-sm" style={{ color: theme.text }}>Extra copies can&apos;t be paid for right now. Please ask the booth staff for help.</p>
+                <p className="text-xs" style={{ color: theme.muted }}>{gatewayLabel} can&apos;t take payments in {currency}.</p>
+                <BoothButton theme={theme} variant="secondary" fullWidth onClick={closePopup}>Close</BoothButton>
+              </div>
+            )}
+
             {/* No provider configured fallback */}
-            {!hasCashProvider && !hasGatewayProvider && (
+            {!hasCashProvider && !hasGatewayProvider && !(gatewayConfigured && !gatewayCurrencyMatch) && (
               <div className="flex flex-col items-center gap-3 py-2">
                 <p className="text-sm" style={{ color: theme.muted }}>No payment providers are configured. You can proceed directly.</p>
                 <BoothButton theme={theme} fullWidth loading={isProcessingPayment} onClick={() => confirmAndProceedFromPopup()}>

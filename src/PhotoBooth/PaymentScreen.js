@@ -7,6 +7,7 @@ import {
   TYPE, SCREEN_MOTION, panelStyle, withAlpha, logoOnEveryScreen,
 } from "../components/booth/boothUi";
 import { normalizeToFileUrl } from "../utils/mediaUrl";
+import { gatewaySupportsCurrency } from "../lib/gatewayCurrencies";
 
 /* ------------------------------- Helpers ------------------------------- */
 function getBridge() {
@@ -162,18 +163,7 @@ export default function PaymentScreen({
 
   const currency = business?.pricing?.currency ?? globalSettings?.business?.pricing?.currency ?? "PHP";
 
-  const gatewayCurrencyMatch = (() => {
-    if (!activeGateway) return true;
-    const map = {
-      paymongo: ["PHP"],
-      xendit:   ["PHP"],
-      stripe:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "TRY", "SGD", "MYR", "THB", "JPY", "KRW", "INR", "HKD", "TWD", "CNY", "AUD", "CAD", "NZD"],
-      paypal:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "HUF", "CZK", "MYR", "PHP", "SGD", "THB", "TWD", "JPY", "AUD", "CAD", "NZD", "HKD"],
-    };
-    const supported = map[activeGateway];
-    if (!supported) return true;
-    return supported.includes(String(currency).toUpperCase());
-  })();
+  const gatewayCurrencyMatch = gatewaySupportsCurrency(activeGateway, currency);
 
   /* ------------------------------- Language ------------------------------- */
   const langRaw = currentEvent?.settings?.language ?? globalSettings?.language ?? "en";
@@ -242,15 +232,19 @@ export default function PaymentScreen({
   };
   const cashMode = business?.payment?.cashMode ?? "manual"; // "manual" | "hardware"
   const noProviders = !providers.gateway && !providers.cash;
+  // A gateway is chosen but can't take this event's currency, and there's no
+  // cash to fall back on. That's a setup fault: the guest must not get the
+  // session free, so the booth stops here instead of skipping payment.
+  const setupFault = paymentEnabled && noProviders && !!activeGateway && !gatewayCurrencyMatch;
 
-  // If payment is enabled but there's nothing to pick, auto-skip with a notice
+  // If payment is enabled but nothing was set up at all, auto-skip with a notice
   useEffect(() => {
-    if (paymentEnabled && noProviders) {
+    if (paymentEnabled && noProviders && !setupFault) {
       setMessage(isTagalog ? "Walang naka-enable na payment provider. Lalaktawan..." : "No payment providers are enabled. Skipping...");
       const tid = setTimeout(() => onNext(), 800);
       return () => clearTimeout(tid);
     }
-  }, [paymentEnabled, noProviders, onNext, isTagalog]);
+  }, [paymentEnabled, noProviders, setupFault, onNext, isTagalog]);
 
   const pricingModel =
     business?.pricing?.model ??
@@ -897,7 +891,22 @@ export default function PaymentScreen({
 
       {/* Row 2: Payment panel centered */}
       <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto relative z-10" style={{ marginTop: '1vh' }}>
-        {noProviders ? (
+        {setupFault ? (
+          <div role="alert" className="max-w-md text-center" style={{ ...panelStyle(theme), padding: 32, fontFamily: generalFont }}>
+            <p style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}>
+              {isTagalog ? "Hindi pa handa ang bayad" : "Payment isn't set up correctly"}
+            </p>
+            <p className="mt-2 text-sm" style={{ color: theme.text }}>
+              {isTagalog ? "Pakitawag ang staff ng booth para matulungan ka." : "Please ask the booth staff for help."}
+            </p>
+            <p className="mt-3 text-xs" style={{ color: theme.muted }}>
+              {gatewayLabel} {isTagalog ? "ay hindi tumatanggap ng" : "can't take payments in"} {String(currency).toUpperCase()}.
+            </p>
+            <div className="mt-6 flex justify-center">
+              <BoothButton theme={theme} variant="secondary" onClick={onBack}>{t.backToTemplates}</BoothButton>
+            </div>
+          </div>
+        ) : noProviders ? (
           <div className="text-center text-sm" style={{ color: theme.muted, fontFamily: generalFont }}>
             {isTagalog ? "Walang naka-enable na payment provider." : "No payment providers are enabled."}
           </div>

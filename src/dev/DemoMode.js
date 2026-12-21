@@ -58,10 +58,11 @@ const store = {
         numberOfShots: 4,
         countdown: 3,
         // Cash only, so the payment step works without a payment provider.
+        // ?demo&gateway=stripe&cash=0 reproduces a gateway that can't take PHP.
         business: {
           paymentEnabled: true,
-          activeProvider: null,
-          payment: { providers: { cash: true }, cashMode: "manual" },
+          activeProvider: new URLSearchParams(window.location.search).get("gateway") || null,
+          payment: { providers: { cash: new URLSearchParams(window.location.search).get("cash") !== "0" }, cashMode: "manual" },
           pricing: { model: "perSession", pricePerSession: 150, additionalPrintPrice: 50, currency: "PHP" },
         },
         guestExperience: {
@@ -87,6 +88,8 @@ const store = {
   tones: [],
   palettes: [],
 };
+// Reachable from the console so a test can change a running demo booth's event.
+window.__demoStore = store;
 const ok = (extra = {}) => Promise.resolve({ ok: true, ...extra });
 
 const bridge = window.electron || (window.electron = {});

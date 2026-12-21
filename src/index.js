@@ -35,6 +35,13 @@ if (
   });
 }
 
+// Development-only demo with example data, for when sign-in is unavailable:
+// open the dev server address with ?demo. NODE_ENV is "production" in every
+// build, so this branch and the demo file are removed from the installed app.
+if (process.env.NODE_ENV === "development" && new URLSearchParams(window.location.search).has("demo")) {
+  const DemoMode = require("./dev/DemoMode").default;
+  ReactDOM.createRoot(document.getElementById("root")).render(<DemoMode />);
+} else
 ReactDOM.createRoot(document.getElementById("root")).render(
   <AuthProvider>
     <LicenseProvider>

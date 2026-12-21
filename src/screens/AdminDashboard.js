@@ -28,9 +28,18 @@ import DashboardSkeleton, {
   readSidebarCollapsed,
 } from "../components/dashboard/DashboardSkeleton";
 import OnboardingTour from "../components/OnboardingTour";
-import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
+import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import GuestInsightsPanel from "../components/dashboard/GuestInsightsPanel";
 import BoothReadyChecklist from "../components/BoothReadyChecklist";
+import EventsWorkspace from "../components/events/EventsWorkspace";
+import GuestFlowPanel from "../components/events/GuestFlowPanel";
+import { sanitizeGuestFlow, GUEST_STEP_LABELS } from "../utils/guestFlow";
+import PageHero from "../components/dashboard/PageHero";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
+import {
+  ACCENT_COLOR, SURFACE_BG, SURFACE_BORDER, FOCUS_VISIBLE, SECTION_TITLE,
+  BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, MENU_PANEL, MENU_ITEM,
+} from "../components/dashboard/tokens";
 import {
   DEFAULT_GUEST_EXPERIENCE,
   sanitizeGuestExperience,
@@ -39,6 +48,7 @@ import {
   MAX_SURVEY_QUESTIONS,
   MAX_CHOICE_OPTIONS,
   MAX_DISCLAIMER_CHARS,
+  askableQuestions,
 } from "../utils/guestExperience";
 import {
   ADJUSTMENT_LIMITS,
@@ -175,10 +185,7 @@ function getSettingsSectionMeta(tab) {
 }
 
 /** Theme tokens — aligned with AuthGate design language */
-const ACCENT_COLOR = "#2563eb"; // blue-600
 const BODY_BG = "bg-slate-50 dark:bg-slate-950";
-const SURFACE_BG = "bg-white dark:bg-slate-900";
-const SURFACE_BORDER = "border border-slate-200 dark:border-slate-700";
 const BODY_TEXT = "text-slate-900 dark:text-slate-100";
 const MUTED_TEXT = "text-slate-600 dark:text-slate-300";
 const SOFT_TEXT = "text-slate-500 dark:text-slate-400";
@@ -188,14 +195,51 @@ const INPUT_RADIUS = "rounded-lg";
 const TOOLBAR_RADIUS = "rounded-lg";
 const CHIP_RADIUS = "rounded-full";
 const FOCUS_RING_INDIGO = "focus:ring-2 focus:ring-blue-200";
-const BTN_PRIMARY = "inline-flex items-center justify-center rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-200 transition hover:-translate-y-0.5 hover:bg-blue-700 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60";
-const BTN_SECONDARY = "inline-flex items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-5 py-2.5 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60";
-const BTN_GHOST = "inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white dark:bg-slate-800 dark:border-slate-600 px-5 py-2.5 text-sm font-semibold text-slate-600 dark:text-slate-300 transition hover:bg-slate-50 dark:hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60";
-const EYEBROW = "text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400";
+// The open event's sections. They live in the sidebar under the event's name,
+// so an event reads as one place with parts rather than a page with a tab row.
+const EVENT_SECTIONS = [
+  { id: "branding", label: "Appearance", description: "Logo, background, fonts and the start button guests see first.",
+    icon: "M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" },
+  { id: "templates", label: "Templates", description: "The print layouts guests choose from at this event.",
+    icon: "M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" },
+  { id: "frames", label: "Frames", description: "Overlays printed on top of each layout.",
+    icon: "M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" },
+  { id: "tones", label: "Tones", description: "Colour treatments guests can pick for their photos.",
+    icon: "M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" },
+  { id: "background color", label: "Colors", description: "Background colours and palettes for the booth screens.",
+    icon: "M4 6a2 2 0 012-2h3v16H6a2 2 0 01-2-2V6zm5-2h6v16H9V4zm6 0h3a2 2 0 012 2v12a2 2 0 01-2 2h-3V4z" },
+  { id: "controls", label: "Session", description: "Countdown, shots, retakes, timers and how each session runs.",
+    icon: "M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" },
+  { id: "flow", label: "Guest flow", description: "Every booth screen in the order guests see it, and where payment, consent and saving go.",
+    icon: "M4 6h7m-7 6h11m-11 6h16M17 4l3 2-3 2" },
+  { id: "analytics", label: "Analytics", description: "Sessions, guest answers and performance for this event.",
+    icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" },
+  { id: "sharing", label: "Preview & sharing", description: "Walk through the booth and choose how guests get their photos.",
+    icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" },
+];
 
-// Shadows
-const SHADOW_SOFT = "shadow-[0_8px_30px_rgba(15,23,42,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]";
-const SHADOW_CARD = "shadow-[0_6px_20px_rgba(15,23,42,0.06)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.3)]";
+const NAV_ICONS = {
+  home: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6",
+  events: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z",
+  settings: "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z",
+  booths: "M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.14 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0",
+  reports: "M16 8v8m-4-5v5m-4-2v2m-2 4h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z",
+  billing: "M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z",
+  help: "M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
+  tour: "M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7",
+  signout: "M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1",
+};
+
+// Underline tabs, the one tab style in the dashboard (Settings, Account).
+const tabClass = (active) => `relative -mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${active
+  ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400"
+  : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"}`;
+
+// Cards carry their edge with a border alone; a soft shadow under a 1px border
+// was a second elevation saying the same thing. Kept as tokens so the many
+// call sites stay unchanged.
+const SHADOW_SOFT = "";
+const SHADOW_CARD = "";
 
 /* ─── Settings primitives ──────────────────────────────────────────────────
    Shared building blocks so every Settings tab reads the same way: the label
@@ -208,32 +252,23 @@ const SHADOW_CARD = "shadow-[0_6px_20px_rgba(15,23,42,0.06)] dark:shadow-[0_6px_
      a plain <select> — long or dynamic lists (camera devices, printers)
 */
 
-// Blue gradient section header. Every top-level destination opens with one so
-// the sections read as siblings; `eyebrow` names the area, `title` the page.
-// WavePattern is passed in because it is declared later in this module.
+// Page header. Every top-level destination opens with one so the sections read
+// as siblings: the title in the brand serif, a one-line description, actions on
+// the right. It sits on the page itself rather than in a coloured banner.
 // Money and dates are formatted by the same helpers the printed receipt uses,
 // so the screen and the document can never disagree.
 const formatMoney = formatReceiptMoney;
 
-const PageHero = ({ eyebrow, title, description, wave, children }) => (
-  <div className="relative overflow-hidden rounded-xl border border-white/20 bg-gradient-to-br from-blue-500 via-blue-600 to-blue-800 px-6 py-6 text-white shadow-[0_8px_24px_rgba(37,99,235,0.15)]">
-    {wave}
-    <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        {eyebrow && (
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
-            {eyebrow}
-          </div>
-        )}
-        <h2 className="mt-3 text-2xl font-bold tracking-tight" style={{ fontFamily: '"Fraunces", ui-serif, Georgia, serif' }}>
-          {title}
-        </h2>
-        {description && <p className="mt-1.5 text-sm text-white/80">{description}</p>}
-      </div>
-      {children && <div className="flex-shrink-0">{children}</div>}
-    </div>
-  </div>
-);
+// Billing lists load over the network. Operators see a sentence they can act
+// on rather than "TypeError: Failed to fetch"; the detail stays in the console.
+function friendlyLoadError(err, fallback) {
+  const msg = String(err?.message || "");
+  console.warn("[billing] load failed:", msg || err);
+  if (/fetch|network|timeout|timed out|offline|ECONN|ENOTFOUND|Failed to load/i.test(msg)) {
+    return `${fallback} This PC can't reach Studio Photuna right now; check the internet connection, then reopen this page.`;
+  }
+  return fallback;
+}
 
 // Card heading with an explanation, so a panel says what it affects instead of
 // relying on a bare noun. Matches the Settings cards.
@@ -491,20 +526,6 @@ function notify(showToast, message) {
   showToast?.(message);
 }
 
-function WavePattern() {
-  return (
-    <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      <defs>
-        <pattern id="dash-waves" x="0" y="0" width="600" height="120" patternUnits="userSpaceOnUse">
-          <path d="M0 60 Q 75 20, 150 60 T 300 60 T 450 60 T 600 60" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="3" />
-          <path d="M0 90 Q 75 50, 150 90 T 300 90 T 450 90 T 600 90" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="3" />
-        </pattern>
-      </defs>
-      <rect width="600" height="200" fill="url(#dash-waves)" />
-    </svg>
-  );
-}
-
 // Currencies each payment gateway supports — used to warn/disable when currency doesn't match
 const GATEWAY_SUPPORTED_CURRENCIES = {
   paymongo: ["PHP"],
@@ -558,6 +579,7 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   const [hydrated, setHydrated] = useState(false);
 
   const [reportEventId, setReportEventId] = useState("all");
+  const [reportRange, setReportRange] = useState("all"); // "today" | "7d" | "30d" | "all"
 
   const [booths, setBooths] = useState([]);
   const [boothsLoading, setBoothsLoading] = useState(false);
@@ -687,6 +709,7 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   const [accountPreferences, setAccountPreferences] = useState({
     theme: "system",
     desktopNotifications: true,
+    autosave: false,
   });
   // Prevents the theme effect from applying OS dark mode before the real
   // stored preference is loaded (race: setCurrentUser is fire-and-forget,
@@ -923,6 +946,7 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   const [screenTimers, setScreenTimers] = useState(DEFAULT_SCREEN_TIMERS);
   const [timersEnabled, setTimersEnabled] = useState(false);
   const [consentEnabled, setConsentEnabled] = useState(true);
+  const [guestFlow, setGuestFlow] = useState(() => sanitizeGuestFlow());
   // Disclaimer, survey and email sharing; see src/utils/guestExperience.js.
   const [guestExperience, setGuestExperience] = useState(() => sanitizeGuestExperience(DEFAULT_GUEST_EXPERIENCE));
   const updateGuestExperience = (section, patch) =>
@@ -1001,15 +1025,53 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   }
 
   // === SIDEBAR RESPONSIVE STATE ==============================
+  // At 1200 effective px and wider the sidebar docks at 232px and can be
+  // collapsed to a 56px rail (remembered). Narrower windows (a 1366 laptop at
+  // 125% scaling is 1093px) always show the rail; expanding it opens the full
+  // sidebar over the page instead of pushing the content.
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  // Desktop sidebar collapsed to icons; remembered between sessions. The mobile
-  // drawer always opens full width.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   useEffect(() => {
     try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? "1" : "0"); } catch { }
   }, [sidebarCollapsed]);
-  const navCollapse = sidebarCollapsed ? "xl:justify-center xl:px-0" : "";
-  const navLabel = sidebarCollapsed ? "xl:hidden" : "";
+  const [wideWindow, setWideWindow] = useState(() =>
+    typeof window === "undefined" || !window.matchMedia ? true : window.matchMedia("(min-width: 1200px)").matches
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const mq = window.matchMedia("(min-width: 1200px)");
+    const onChange = () => { setWideWindow(mq.matches); setSidebarOpen(false); };
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+  const navCollapsed = wideWindow ? sidebarCollapsed : !sidebarOpen;
+  const sidebarOverlay = !wideWindow && sidebarOpen;
+  const toggleSidebar = () => (wideWindow ? setSidebarCollapsed((c) => !c) : setSidebarOpen((o) => !o));
+  const navLabel = navCollapsed ? "hidden" : "";
+  // One sidebar row. `nested` rows sit under the open event's name.
+  const navItem = ({ id, rawId = false, label, icon, active, onClick, badge = null, nested = false }) => (
+    <button
+      key={id}
+      id={rawId ? id : `nav-${id}`}
+      type="button"
+      title={navCollapsed ? label : undefined}
+      aria-label={navCollapsed ? label : undefined}
+      aria-current={active ? "page" : undefined}
+      onClick={onClick}
+      className={`group flex h-8 w-full items-center gap-3 rounded-md text-sm transition-colors ${navCollapsed ? "justify-center px-0" : nested ? "pl-5 pr-3" : "px-3"} ${active
+        ? "bg-blue-50 font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
+        : "font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+      } ${FOCUS_VISIBLE}`}
+    >
+      <svg className={`h-[18px] w-[18px] flex-shrink-0 ${active ? "text-blue-600 dark:text-blue-400" : "text-slate-400 group-hover:text-slate-500"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d={icon} />
+      </svg>
+      <span className={`min-w-0 flex-1 truncate text-left ${navLabel}`}>{label}</span>
+      {badge != null && !navCollapsed && (
+        <span className="rounded-full bg-slate-100 px-1.5 text-[11px] font-medium tabular-nums text-slate-500 dark:bg-slate-800 dark:text-slate-400">{badge}</span>
+      )}
+    </button>
+  );
   const dashboardRef = React.useRef(null);
 
   // === CAMERA STATE ==========================================
@@ -1825,6 +1887,7 @@ This cannot be undone.`
     showToast("Create or open an event to configure payments");
   };
 
+  const [confirmResetSettings, setConfirmResetSettings] = useState(false);
   const resetSettingsToDefault = async () => {
     setSelectedCameraId(cameraList[0]?.id || "");
     setCameraResolution("1080p");
@@ -1903,6 +1966,8 @@ This cannot be undone.`
   /** New event state */
   const [newEventName, setNewEventName] = useState("");
   const [newEventNotes, setNewEventNotes] = useState("");
+  const [newEventDate, setNewEventDate] = useState(""); // optional, YYYY-MM-DD
+  const [newEventSignal, setNewEventSignal] = useState(0); // Home asks Events for the form
   // Off = start blank. When on, copyDesignFromEventId names the event whose
   // applied templates, frames and tones are copied into the new event. Only
   // the applied selections are copied — the template/frame libraries stay
@@ -2589,8 +2654,13 @@ This cannot be undone.`
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   /** Autosave & toast */
-  const [autosaveEnabled, setAutosaveEnabled] = useState(false);
+  // Autosave is an account preference (Settings → General). lastSavedAt feeds
+  // the "Saved" status in the event bar. justSavedRef stops a save from
+  // re-triggering autosave: saving replaces currentEvent, which autosave watches.
+  const autosaveEnabled = accountPreferences.autosave === true;
   const autosaveTimer = useRef(null);
+  const [lastSavedAt, setLastSavedAt] = useState(null);
+  const justSavedRef = useRef(false);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
 
@@ -2914,6 +2984,7 @@ This cannot be undone.`
         appMode,
         timersEnabled,
         consentEnabled,
+        guestFlow,
         guestExperience,
         storageChoiceEnabled,
         galleryOptionDisabled,
@@ -3176,6 +3247,7 @@ This cannot be undone.`
       appMode,
       timersEnabled,
       consentEnabled,
+      guestFlow,
       guestExperience,
       rental: {
         timerEnabled: rentalTimerEnabled,
@@ -3344,6 +3416,7 @@ This cannot be undone.`
       setAppMode(s.appMode ?? DEFAULT_APP_MODE);
       setTimersEnabled(s.timersEnabled ?? false);
       setConsentEnabled(s.consentEnabled ?? true);
+      setGuestFlow(sanitizeGuestFlow(s.guestFlow));
       setGuestExperience(sanitizeGuestExperience(s.guestExperience));
       setStorageChoiceEnabled(s.storageChoiceEnabled ?? false);
       setGalleryOptionDisabled(s.galleryOptionDisabled ?? false);
@@ -3497,6 +3570,7 @@ This cannot be undone.`
     appMode,
     timersEnabled,
     consentEnabled,
+    guestFlow,
     guestExperience,
     storageChoiceEnabled,
     galleryOptionDisabled,
@@ -3531,6 +3605,9 @@ This cannot be undone.`
   // Define trial eligibility:
   // Eligible only if not on paid plan and not redeemed/expired
   const hasPaidPlan = plan === "monthly" || plan === "yearly";
+  // Billing opens on the current plan and history; the plan comparison is for
+  // choosing, so a paid account sees it only after "Change plan".
+  const [showPlanOptions, setShowPlanOptions] = useState(false);
   const alreadyRedeemedOrExpired =
     Boolean(license?.trialRedeemed) || Boolean(license?.trialExpired);
   const trialEligible = !hasPaidPlan && !alreadyRedeemedOrExpired;
@@ -3682,6 +3759,7 @@ This cannot be undone.`
         setAppMode(settings.appMode ?? DEFAULT_APP_MODE);
         setTimersEnabled(settings.timersEnabled ?? false);
         setConsentEnabled(settings.consentEnabled ?? true);
+        setGuestFlow(sanitizeGuestFlow(settings.guestFlow));
         setGuestExperience(sanitizeGuestExperience(settings.guestExperience));
         setStorageChoiceEnabled(settings.storageChoiceEnabled ?? false);
         setGalleryOptionDisabled(settings.galleryOptionDisabled ?? false);
@@ -4205,7 +4283,7 @@ This cannot be undone.`
       setAccountDevices(data || []);
       refreshDeviceSeat?.();
     } catch (err) {
-      setDevicesError(err?.message || "Could not load devices");
+      setDevicesError(friendlyLoadError(err, "Could not load devices."));
       setAccountDevices([]);
     } finally {
       setDevicesLoading(false);
@@ -4218,7 +4296,7 @@ This cannot be undone.`
     try {
       setReceipts(await licensingApi.listPaymentReceipts());
     } catch (err) {
-      setReceiptsError(err?.message || "Could not load your receipts");
+      setReceiptsError(friendlyLoadError(err, "Could not load your receipts."));
       setReceipts([]);
     } finally {
       setReceiptsLoading(false);
@@ -4379,7 +4457,7 @@ This cannot be undone.`
                 {/* Memory */}
                 <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_CARD} p-5`}>
                   <div className="flex items-center justify-between mb-3">
-                    <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Memory</h5>
+                    <h5 className="text-xs font-medium text-slate-700">Memory</h5>
                     <Chip ok={!snap.memory?.warn} label={snap.memory?.warn ? "High" : "OK"} />
                   </div>
                   <Row label="Heap used" value={snap.memory?.heapMB != null ? `${snap.memory.heapMB} MB` : "—"} warn={snap.memory?.heapMB > 800} />
@@ -4390,7 +4468,7 @@ This cannot be undone.`
                 {/* Disk */}
                 <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_CARD} p-5`}>
                   <div className="flex items-center justify-between mb-3">
-                    <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Disk</h5>
+                    <h5 className="text-xs font-medium text-slate-700">Disk</h5>
                     <Chip ok={!snap.disk?.warn} label={snap.disk?.error ? "N/A" : snap.disk?.warn ? "Low" : "OK"} />
                   </div>
                   <Row label="Free space" value={snap.disk?.freeGB != null ? `${snap.disk.freeGB} GB` : "—"} warn={snap.disk?.warn} />
@@ -4401,7 +4479,7 @@ This cannot be undone.`
                 {/* Sessions */}
                 <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_CARD} p-5`}>
                   <div className="flex items-center justify-between mb-3">
-                    <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Sessions</h5>
+                    <h5 className="text-xs font-medium text-slate-700">Sessions</h5>
                     <Chip ok={!snap.sessions?.warn} label={snap.sessions?.warn ? "High" : "OK"} />
                   </div>
                   <Row label="Saved sessions" value={snap.sessions?.count != null ? snap.sessions.count.toLocaleString() : "—"} warn={snap.sessions?.warn} />
@@ -4411,7 +4489,7 @@ This cannot be undone.`
                 {/* Uptime & errors */}
                 <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_CARD} p-5`}>
                   <div className="flex items-center justify-between mb-3">
-                    <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Process</h5>
+                    <h5 className="text-xs font-medium text-slate-700">Process</h5>
                     <Chip ok={snap.errors?.total === 0} label={snap.errors?.total > 0 ? `${snap.errors.total} error${snap.errors.total !== 1 ? "s" : ""}` : "No errors"} />
                   </div>
                   <Row label="App uptime" value={fmtUptime(snap.uptime?.appSeconds)} />
@@ -4444,7 +4522,7 @@ This cannot be undone.`
           {/* ── Notifications & Behavior ── */}
           <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
             <div className="mb-5">
-              <h4 className={`text-sm font-bold ${BODY_TEXT}`}>Notifications</h4>
+              <h4 className={`text-sm font-bold ${BODY_TEXT}`}>Notifications and saving</h4>
               <p className={`mt-1 text-xs ${SOFT_TEXT}`}>Control how the dashboard behaves for this account.</p>
             </div>
 
@@ -4456,6 +4534,7 @@ This cannot be undone.`
                   sync-back. The working control lives in Settings → Camera. */}
               {[
                 { key: "desktopNotifications", label: "Desktop notifications", desc: "Show system notifications for important alerts" },
+                { key: "autosave", label: "Autosave events", desc: "Save an event a moment after each change, instead of pressing Save" },
               ].map(({ key, label, desc }) => {
                 const checked = Boolean(accountPreferences[key]);
                 return (
@@ -4499,7 +4578,7 @@ This cannot be undone.`
             <div className="space-y-5">
               {/* Theme */}
               <div className="space-y-1.5">
-                <label className={EYEBROW}>Theme</label>
+                <label className={SECTION_TITLE}>Theme</label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     { value: "system", label: "System", icon: "M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" },
@@ -4556,7 +4635,7 @@ This cannot be undone.`
                       {/* Sample templates */}
                       <div className="mt-6">
                         <div className="flex items-center justify-between mb-3">
-                          <div className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Templates</div>
+                          <div className="text-[11px] font-semibold text-slate-500">Templates</div>
                           {/* Format filter chips */}
                           <div className="flex items-center gap-1">
                             {["all", "4x6", "2x6", "6x4", "6x2"].map((fmt) => (
@@ -4644,51 +4723,52 @@ This cannot be undone.`
     <div className="space-y-6">
       {billingOnly && (
         <PageHero
-          eyebrow="Billing"
           title="Billing & Gallery"
           description="Your plan, payment history, and the gallery add-on."
-          wave={<WavePattern />}
         />
       )}
 
-      {/* Account identity hero. Hidden on the standalone Billing page — that
+      {!billingOnly && (
+        <PageHero
+          title="Account"
+          description="Your profile, sign-in security, booth devices and business details."
+        />
+      )}
+
+      {/* Account identity. Hidden on the standalone Billing page — that
           is its own destination, not part of the account panel. */}
       {!billingOnly && (
-      <div className="relative overflow-hidden rounded-xl border border-white/20 bg-gradient-to-br from-blue-500 via-blue-600 to-blue-800 px-6 py-7 text-white shadow-[0_8px_24px_rgba(37,99,235,0.15)]">
-        <WavePattern />
-        <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+      <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} p-6`}>
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-5">
             {/* Avatar */}
-            <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg border-2 border-white/30 bg-white/10 shadow-lg">
+            <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
               {accountForm.badgePhoto ? (
                 <img src={accountForm.badgePhoto} alt="Avatar" className="h-full w-full object-cover" />
               ) : (
-                <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-white/60">
+                <div className="flex h-full w-full items-center justify-center text-2xl font-semibold text-slate-400">
                   {(user?.user_metadata?.full_name || user?.email || "U").charAt(0).toUpperCase()}
                 </div>
               )}
             </div>
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
-                Account Center
-              </div>
-              <h2 className="mt-2 text-2xl font-bold tracking-tight" style={{ fontFamily: '"Fraunces", ui-serif, Georgia, serif' }}>
+              <h2 className="text-lg font-semibold leading-tight text-slate-900 dark:text-slate-100">
                 {user?.user_metadata?.full_name || user?.email || "Your account"}
               </h2>
-              <p className="mt-1 text-sm text-white/80">
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                 Manage your profile, security, subscription, and preferences.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${(license?.active || gating?.allow) ? "bg-emerald-100 text-emerald-700" : trialEligible ? "bg-amber-100 text-amber-700" : "bg-white/20 text-white"}`}>
+            <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${(license?.active || gating?.allow) ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30" : trialEligible ? "bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"}`}>
               {(license?.active || gating?.allow) ? "Licensed" : trialEligible ? "Trial available" : "No active plan"}
             </span>
             {(license?.active || gating?.allow) && (
               <a
                 href={`mailto:support@studiophotuna.com?subject=${encodeURIComponent(`Billing Inquiry — ${plan === "yearly" ? "Yearly" : plan === "monthly" ? "Monthly" : "Pro"} Plan`)}&body=${encodeURIComponent(`Hi Studio Photuna,\n\nI need help with my current subscription.\n\nAccount: ${user?.email ?? ""}\nPlan: ${plan ?? "active"}\n\nDetails:\n`)}`}
-                className="inline-flex items-center justify-center rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-blue-700 shadow-md transition hover:-translate-y-0.5 hover:shadow-lg"
+                className={BTN_PRIMARY}
               >
                 Manage billing
               </a>
@@ -4698,15 +4778,15 @@ This cannot be undone.`
                 try { await refreshLicense(); showToast?.("License refreshed"); }
                 catch (e) { showToast?.("Failed to refresh"); }
               }}
-              className="inline-flex items-center justify-center rounded-lg border border-white/25 bg-white/15 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/25"
+              className={BTN_GHOST}
             >
               Refresh status
             </button>
           </div>
         </div>
 
-        {/* Plan stat tiles inside the gradient */}
-        <div className="relative z-10 mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {/* Plan facts */}
+        <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-slate-200 pt-5 dark:border-slate-700 sm:grid-cols-3 lg:grid-cols-6">
           {[
             { label: "Plan", value: licenseLoading && !plan ? "…" : planDisplayName },
             { label: "Status", value: (license?.active || gating?.allow) ? "Active" : "Inactive" },
@@ -4715,18 +4795,18 @@ This cannot be undone.`
             { label: "Gallery", value: galleryAddonEnabled ? "Enabled" : "Off" },
             { label: "Devices", value: deviceSeat?.limit ? `${deviceSeat.used} / ${deviceSeat.limit}` : "—" },
           ].map(({ label, value }) => (
-            <div key={label} className="rounded-lg border border-white/15 bg-white/10 p-3 backdrop-blur-sm">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/70">{label}</div>
-              <div className="mt-1 text-sm font-bold text-white truncate">{value}</div>
+            <div key={label} className="min-w-0">
+              <dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt>
+              <dd className="mt-1 truncate text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">{value}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       </div>
       )}
 
       {/* ===== ACCOUNT NAV TABS ===== */}
       {!billingOnly && (
-      <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${TOOLBAR_RADIUS} ${SHADOW_SOFT} p-1.5 flex flex-wrap items-center gap-1.5`}>
+      <div className="flex overflow-x-auto border-b border-slate-200 dark:border-slate-800">
         {[
           ["profile", "Profile"],
           ["security", "Security"],
@@ -4741,10 +4821,7 @@ This cannot be undone.`
             key={key}
             type="button"
             onClick={() => setAccountTab(key)}
-            className={`px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 ${accountTab === key
-              ? "bg-blue-600 text-white shadow-md shadow-blue-200 dark:shadow-none"
-              : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
-              }`}
+            className={tabClass(accountTab === key)}
           >
             {label}
           </button>
@@ -4813,7 +4890,7 @@ This cannot be undone.`
 
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Display Name</label>
+                <label className="text-[11px] font-semibold text-slate-500">Display Name</label>
                 <input
                   type="text"
                   value={accountForm.displayName}
@@ -4824,7 +4901,7 @@ This cannot be undone.`
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Email</label>
+                <label className="text-[11px] font-semibold text-slate-500">Email</label>
                 <input
                   type="email"
                   value={accountForm.email}
@@ -4835,7 +4912,7 @@ This cannot be undone.`
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Phone</label>
+                <label className="text-[11px] font-semibold text-slate-500">Phone</label>
                 <input
                   type="tel"
                   value={accountForm.phone}
@@ -4846,14 +4923,14 @@ This cannot be undone.`
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Role</label>
+                <label className="text-[11px] font-semibold text-slate-500">Role</label>
                 <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${INPUT_RADIUS} w-full px-4 py-2.5 text-sm text-slate-500`}>
                   {accountForm.role || "Administrator"}
                 </div>
               </div>
 
               <div className="space-y-1.5 md:col-span-2">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Company / Team</label>
+                <label className="text-[11px] font-semibold text-slate-500">Company / Team</label>
                 <input
                   type="text"
                   value={accountForm.company}
@@ -4869,7 +4946,7 @@ This cannot be undone.`
                 type="button"
                 onClick={saveAccountProfile}
                 disabled={profileSaving}
-                className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-200 transition hover:-translate-y-0.5 hover:bg-blue-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {profileSaving ? "Saving..." : "Save profile"}
               </button>
@@ -4890,7 +4967,7 @@ This cannot be undone.`
 
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Current Password</label>
+                <label className="text-[11px] font-semibold text-slate-500">Current Password</label>
                 <input
                   type="password"
                   value={passwordForm.currentPassword}
@@ -4901,7 +4978,7 @@ This cannot be undone.`
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">New Password</label>
+                <label className="text-[11px] font-semibold text-slate-500">New Password</label>
                 <input
                   type="password"
                   value={passwordForm.newPassword}
@@ -4912,7 +4989,7 @@ This cannot be undone.`
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Confirm New Password</label>
+                <label className="text-[11px] font-semibold text-slate-500">Confirm New Password</label>
                 <input
                   type="password"
                   value={passwordForm.confirmPassword}
@@ -4928,7 +5005,7 @@ This cannot be undone.`
                 type="button"
                 onClick={changePassword}
                 disabled={passwordSaving}
-                className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-200 transition hover:-translate-y-0.5 hover:bg-blue-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {passwordSaving ? "Updating..." : "Change password"}
               </button>
@@ -5072,6 +5149,16 @@ This cannot be undone.`
             )}
           </div>
 
+          {hasPaidPlan && !showPlanOptions ? (
+            <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between`}>
+              <div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Change plan</div>
+                <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Compare monthly and yearly billing, or switch cycle.</div>
+              </div>
+              <button type="button" onClick={() => setShowPlanOptions(true)} className={`${BTN_GHOST} flex-shrink-0`}>Change plan</button>
+            </div>
+          ) : (
+          <>
           {/* ===== Plan — mirrors the studiophotuna.com pricing layout ===== */}
           <div id="plan-section" className={`${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-6`}>
             <div className="text-center">
@@ -5101,8 +5188,7 @@ This cannot be undone.`
             <div className="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
               {/* Trial card */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 flex flex-col">
-                <span className="self-start rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Start here</span>
-                <h4 className="mt-4 text-lg font-bold text-slate-900 dark:text-slate-100">14-day free trial</h4>
+                <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">14-day free trial</h4>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="text-4xl font-black text-slate-900 dark:text-slate-100">₱0</span>
                   <span className="text-sm text-slate-400 dark:text-slate-500">no card required</span>
@@ -5136,8 +5222,8 @@ This cannot be undone.`
               </div>
 
               {/* Pro card */}
-              <div className="relative overflow-hidden rounded-2xl bg-slate-900 dark:bg-slate-950 p-6 flex flex-col text-white shadow-[0_8px_24px_rgba(15,23,42,0.12)]">
-                <span className="absolute right-0 top-0 rounded-bl-2xl bg-blue-600 px-4 py-1.5 text-[11px] font-bold uppercase tracking-wider text-white">
+              <div className="relative overflow-hidden rounded-2xl bg-slate-900 dark:bg-slate-950 p-6 flex flex-col text-white">
+                <span className="absolute right-0 top-0 rounded-bl-2xl bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white">
                   {billingCycle === "yearly" ? "Best value" : "Flexible"}
                 </span>
                 <h4 className="text-lg font-bold">Studio Photuna Pro</h4>
@@ -5186,7 +5272,7 @@ This cannot be undone.`
                   <button
                     type="button"
                     onClick={() => openPayMongoPayment("subscription", billingCycle)}
-                    className="mt-6 w-full rounded-xl bg-white py-3.5 text-sm font-bold text-slate-900 shadow-md transition-all hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]"
+                    className="mt-6 w-full rounded-xl bg-white py-3.5 text-sm font-bold text-slate-900 transition-colors hover:bg-slate-100 active:scale-[0.98]"
                   >
                     {billingCycle === "yearly" ? "Choose Yearly" : "Choose Monthly"}
                   </button>
@@ -5218,21 +5304,23 @@ This cannot be undone.`
           </div>
 
           {/* Trust signals */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} grid grid-cols-1 divide-y divide-slate-100 dark:divide-slate-800 md:grid-cols-3 md:divide-x md:divide-y-0`}>
             {[
               { title: "Secure billing", desc: "Payments processed securely via PayMongo. Your plan activates automatically once payment is confirmed.", icon: "M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" },
               { title: "Flexible changes", desc: "Upgrade, downgrade, or cancel anytime based on booth usage and event demand.", icon: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" },
               { title: "Trial friendly", desc: "Start with a 14-day trial when eligible. Switch to a paid plan whenever you're ready.", icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" },
             ].map(({ title, desc, icon }) => (
-              <div key={title} className={`${CARD_RADIUS} border border-slate-100 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 p-5`}>
-                <div className="flex items-center gap-2.5 mb-2">
-                  <svg className="h-4 w-4 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={icon} /></svg>
+              <div key={title} className="p-5">
+                <div className="flex items-center gap-2.5 mb-1.5">
+                  <svg className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={icon} /></svg>
                   <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</div>
                 </div>
                 <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">{desc}</p>
               </div>
             ))}
           </div>
+          </>
+          )}
 
           {/* ── Gallery ─────────────────────────────────────────────────────
               Gallery is no longer sold as competing tiers. Retention comes with
@@ -5266,7 +5354,7 @@ This cannot be undone.`
                     <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 p-5 lg:col-span-2">
                       <div className="flex items-start justify-between gap-4">
                         <div>
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-500">
                             Your galleries are kept for
                           </div>
                           <div className="mt-1 text-3xl font-black text-slate-900 dark:text-slate-100">
@@ -5301,7 +5389,7 @@ This cannot be undone.`
                     {/* The step up — this is what should sell the plan */}
                     {nextUp ? (
                       <div className="rounded-2xl border-2 border-blue-500 bg-white dark:bg-slate-900 p-5 flex flex-col">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
+                        <div className="text-[11px] font-medium text-blue-600">
                           Keep them longer
                         </div>
                         <div className="mt-1 text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -5315,7 +5403,8 @@ This cannot be undone.`
                           type="button"
                           onClick={() => {
                             setBillingCycle(cycle === "monthly" ? "yearly" : "yearly");
-                            document.getElementById("plan-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            setShowPlanOptions(true);
+                            requestAnimationFrame(() => document.getElementById("plan-section")?.scrollIntoView({ behavior: "smooth", block: "start" }));
                           }}
                           className="mt-4 w-full rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white transition hover:bg-blue-500 active:scale-[0.98]"
                         >
@@ -5416,7 +5505,7 @@ This cannot be undone.`
           <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_CARD} p-6 sm:p-7`}>
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
-                <div className={EYEBROW}>Access</div>
+                <div className={SECTION_TITLE}>Access</div>
                 <h3 className="mt-1.5 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Booth devices</h3>
                 <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
                   Every computer and tablet using this account. Each one takes a seat. Name them so you can tell your booths apart,
@@ -5469,8 +5558,8 @@ This cannot be undone.`
                       key={d.fingerprint}
                       className={`group flex flex-col gap-3 rounded-2xl border p-4 transition-all sm:flex-row sm:items-center sm:gap-4 ${
                         isThis
-                          ? "border-blue-300 dark:border-blue-500/50 bg-blue-50/50 dark:bg-blue-500/10 shadow-sm shadow-blue-100 dark:shadow-none"
-                          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-md hover:shadow-slate-200/50 dark:hover:shadow-black/20"
+                          ? "border-blue-300 dark:border-blue-500/50 bg-blue-50/50 dark:bg-blue-500/10"
+                          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-slate-200/50 dark:hover:shadow-black/20"
                       }`}
                     >
                       <span className={`relative flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl ${
@@ -5526,7 +5615,7 @@ This cannot be undone.`
                               <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536M9 11l6.232-6.232a2.5 2.5 0 113.536 3.536L12.536 14.536 9 15.5 9.964 12z" /></svg>
                             </button>
                             {isThis && (
-                              <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">This device</span>
+                              <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-medium text-white">This device</span>
                             )}
                           </div>
                         )}
@@ -5590,7 +5679,7 @@ This cannot be undone.`
           {/* ── Standing summary ────────────────────────────────────────── */}
           <aside className="xl:sticky xl:top-6 xl:self-start space-y-4">
             <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_CARD} p-5`}>
-              <div className={EYEBROW}>Device seats</div>
+              <div className={SECTION_TITLE}>Device seats</div>
               <div className="mt-1.5 flex items-baseline gap-1.5">
                 <span className="text-4xl font-bold leading-none tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
                   {used}
@@ -5624,7 +5713,7 @@ This cannot be undone.`
               )}
 
               <div className="mt-5 rounded-xl bg-slate-50 dark:bg-slate-800/60 px-4 py-3.5">
-                <div className={EYEBROW}>Active today</div>
+                <div className={SECTION_TITLE}>Active today</div>
                 <div className="mt-1 flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-emerald-500" />
                   <span className="text-2xl font-bold leading-none tabular-nums tracking-tight text-slate-900 dark:text-slate-100">{activeToday}</span>
@@ -5661,7 +5750,7 @@ This cannot be undone.`
                   type="button"
                   onClick={signOutEverywhere}
                   disabled={signingOutEverywhere}
-                  className="mt-4 w-full rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-amber-200 transition hover:-translate-y-0.5 hover:bg-amber-700 active:translate-y-0 disabled:translate-y-0 disabled:opacity-60 dark:shadow-none"
+                  className="mt-4 w-full rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-amber-700 active:translate-y-0 disabled:translate-y-0 disabled:opacity-60 dark:shadow-none"
                 >
                   {signingOutEverywhere ? "Signing out…" : "Sign out everywhere"}
                 </button>
@@ -5940,7 +6029,7 @@ This cannot be undone.`
               aria-hidden="true"
               className={`absolute left-0 top-1 flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold transition-colors ${
                 stepDone[i]
-                  ? "bg-blue-600 text-white shadow-md shadow-blue-200 dark:shadow-none"
+                  ? "bg-blue-600 text-white"
                   : "border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500"
               }`}
             >
@@ -5960,7 +6049,7 @@ This cannot be undone.`
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr),300px]">
           {/* ── The work, as a sequence ─────────────────────────────────── */}
           <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_CARD} p-6 sm:p-7`}>
-            <div className={EYEBROW}>Payments</div>
+            <div className={SECTION_TITLE}>Payments</div>
             <h3 className="mt-1.5 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Take payment at the booth</h3>
             <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
               Three things have to be true before a guest can be charged. Each one is ticked off below as you complete it.
@@ -5993,7 +6082,7 @@ This cannot be undone.`
                             ? "cursor-not-allowed border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/30 opacity-60"
                             : isActive
                               ? "bg-white dark:bg-slate-800"
-                              : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:-translate-y-0.5 hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-lg hover:shadow-slate-200/60 dark:hover:shadow-black/20"
+                              : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-slate-200/60 dark:hover:shadow-black/20"
                         }`}
                       >
                         <div className="flex items-start gap-3">
@@ -6055,7 +6144,7 @@ This cannot be undone.`
                     <div className="h-1" style={{ backgroundColor: selected.brand }} />
                     <div className="flex flex-col gap-4 bg-white dark:bg-slate-900 p-5 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
-                        <div className={EYEBROW}>{selected.summaryLabel}</div>
+                        <div className={SECTION_TITLE}>{selected.summaryLabel}</div>
                         <div className="mt-1 font-mono text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
                           {selected.summaryValue || "stored"}
                         </div>
@@ -6081,7 +6170,7 @@ This cannot be undone.`
                     <div className="space-y-4 bg-slate-50/70 dark:bg-slate-800/40 p-5">
                       {selected.fields.map((f) => (
                         <div key={f.key}>
-                          <label htmlFor={`gw-${selected.key}-${f.key}`} className={EYEBROW}>{f.label}</label>
+                          <label htmlFor={`gw-${selected.key}-${f.key}`} className={SECTION_TITLE}>{f.label}</label>
                           <div className="relative mt-1.5">
                             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-300 dark:text-slate-600">
                               <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
@@ -6109,7 +6198,7 @@ This cannot be undone.`
                           type="button"
                           disabled={selected.saving || !selected.canSave}
                           onClick={selected.onSave}
-                          className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-200 transition hover:-translate-y-0.5 hover:bg-blue-700 active:translate-y-0 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none dark:shadow-none"
+                          className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 active:translate-y-0 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none dark:shadow-none"
                         >
                           {selected.saving ? selected.savingLabel : selected.saveLabel}
                         </button>
@@ -6154,7 +6243,7 @@ This cannot be undone.`
 
                   {paidEvents.length > 0 && (
                     <div className="mt-5 border-t border-slate-100 dark:border-slate-800 pt-4">
-                      <div className={EYEBROW}>Charging guests</div>
+                      <div className={SECTION_TITLE}>Charging guests</div>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {paidEvents.slice(0, 8).map((e) => (
                           <span key={e.id} className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
@@ -6178,7 +6267,7 @@ This cannot be undone.`
             <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_CARD} overflow-hidden`}>
               <div className="h-1.5" style={{ backgroundColor: selected ? selected.brand : "#cbd5e1" }} />
               <div className="p-5">
-                <div className={EYEBROW}>Status</div>
+                <div className={SECTION_TITLE}>Status</div>
                 <div className="mt-2 flex items-center gap-3">
                   {selected ? (
                     <span
@@ -6213,7 +6302,7 @@ This cannot be undone.`
                 {/* The number the operator actually cares about, at a size that
                     says so. */}
                 <div className="mt-5 rounded-xl bg-slate-50 dark:bg-slate-800/60 px-4 py-3.5">
-                  <div className={EYEBROW}>Events charging</div>
+                  <div className={SECTION_TITLE}>Events charging</div>
                   <div className="mt-1 flex items-baseline gap-1.5">
                     <span className="text-3xl font-bold tabular-nums leading-none tracking-tight text-slate-900 dark:text-slate-100">
                       {paidEvents.length}
@@ -6286,7 +6375,7 @@ This cannot be undone.`
             <div className="border-b border-slate-100 px-6 py-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">Payment receipt</div>
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Payment receipt</div>
                   <div className="mt-1 text-lg font-bold text-slate-900">Studio Photuna</div>
                   <div className="text-xs text-slate-500">studiophotuna.com</div>
                 </div>
@@ -6503,7 +6592,7 @@ This cannot be undone.`
                   <button
                     type="button"
                     onClick={proceedToCheckout}
-                    className="w-full rounded-lg bg-blue-600 py-3 text-sm font-bold text-white shadow-md transition-all hover:bg-blue-500 hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]"
+                    className="w-full rounded-lg bg-blue-600 py-3 text-sm font-bold text-white shadow-md transition-all hover:bg-blue-500 active:scale-[0.98]"
                   >
                     {discountResult?.valid
                       ? `Proceed — ₱${discountResult.discountedAmountPhp?.toLocaleString("en-PH")}`
@@ -6601,12 +6690,7 @@ This cannot be undone.`
   const createNewEventFromHome = () => {
     setCurrentEvent(null);
     setActiveMain("events");
-
-    requestAnimationFrame(() => {
-      const input = document.getElementById("create-event-input");
-      input?.focus?.();
-      input?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    });
+    setNewEventSignal((n) => n + 1);
   };
   const openEventEditor = (eventToOpen) => {
     if (!eventToOpen) {
@@ -6653,319 +6737,190 @@ This cannot be undone.`
     },
   };
 
-  const renderHomeDashboard = () => (
-    <div className="space-y-5">
-      {showBoothReady && (
-        <BoothReadyChecklist status={boothReadyStatus} actions={boothReadyActions} onDismiss={hideBoothReady} />
-      )}
+  const renderHomeDashboard = () => {
+    // Sessions per day over the last week, for the activity chart.
+    const activityDays = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const label = d.toLocaleDateString("en", { month: "short", day: "numeric" });
+      const count = events.reduce((sum, ev) =>
+        sum + (ev.sessions ?? []).filter((sess) => {
+          try { return new Date(sess.createdAt).toDateString() === d.toDateString(); } catch { return false; }
+        }).length, 0);
+      activityDays.push({ date: label, sessions: count });
+    }
+    const weekSessions = activityDays.reduce((n, d) => n + d.sessions, 0);
+    const storageOk = !!getEffectiveStoragePath();
+    const planOk = !!(license?.active || gating?.allow);
+    const openSettingsTab = (tab) => { setActiveSettingsTab(tab); setActiveMain("settings"); };
 
-      {/* Hero */}
-      <div className="relative overflow-hidden rounded-xl border border-white/20 bg-gradient-to-br from-blue-500 via-blue-600 to-blue-800 px-6 py-6 text-white shadow-[0_8px_24px_rgba(37,99,235,0.15)]">
-        <WavePattern />
-        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">Dashboard</div>
-            <h2 className="mt-3 text-2xl font-bold tracking-tight" style={{ fontFamily: '"Fraunces", ui-serif, Georgia, serif' }}>
-              {boothIdentityName ? `Welcome back — ${boothIdentityName}` : "Studio Photuna"}
-            </h2>
-            <p className="mt-1.5 text-sm text-white/80">
-              {boothLocation ? `${boothLocation} · ` : ""}{events.length} event{events.length !== 1 ? "s" : ""} · {templates.length} template{templates.length !== 1 ? "s" : ""}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={createNewEventFromHome}
-              className="inline-flex items-center justify-center rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-blue-700 shadow-md transition hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]"
-            >
-              + New event
-            </button>
-            <button
-              type="button"
-              onClick={openLatestEventFromHome}
-              className="inline-flex items-center justify-center rounded-lg border border-white/25 bg-white/15 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/25 active:scale-[0.98]"
-            >
-              Resume latest
-            </button>
-          </div>
-        </div>
-      </div>
+    // Everything the booth needs before guests arrive, in one strip. Each item
+    // opens the place where it is set up.
+    const readiness = [
+      { label: "Printer", ok: printerOnline, value: printerOnline ? "Online" : "Offline", hint: printerOnline ? (selectedPrinter || "Ready to print") : (printerStatusText || "No printer selected"), onClick: () => openSettingsTab("printing") },
+      { label: "Camera", ok: cameraOnline, value: cameraOnline ? "Ready" : "Not detected", hint: cameraOnline ? "Capturing at the set resolution" : "Connect a webcam or USB camera", onClick: () => openSettingsTab("camera") },
+      { label: "Storage", ok: storageOk, value: storageOk ? "Configured" : "Not set", hint: storageOk ? "Sessions are saved on this PC" : "Choose where sessions are saved", onClick: () => openSettingsTab("storage") },
+      { label: "Plan", ok: planOk, value: licenseLoading && !plan ? "…" : planDisplayName, hint: planOk ? "Active" : "Choose a plan to remove limits", onClick: () => setActiveMain("subscription") },
+    ];
 
-      {/* Stats row */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-        {[
-          {
-            label: "Total Events", value: events.length, sub: "saved",
-            icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />,
-            color: "text-blue-600", bg: "bg-blue-50",
-          },
-          {
-            label: "Templates", value: templates.length, sub: "available",
-            icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" />,
-            color: "text-violet-600", bg: "bg-violet-50",
-          },
-          {
-            label: "Sessions Today", value: sessionsToday, sub: "across all events",
-            icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />,
-            color: "text-emerald-600", bg: "bg-emerald-50",
-          },
-          {
-            label: "Printer", value: printerOnline ? "Online" : "Offline", sub: printerStatusText || "status",
-            icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />,
-            color: printerOnline ? "text-emerald-600" : "text-amber-600", bg: printerOnline ? "bg-emerald-50" : "bg-amber-50",
-          },
-        ].map(({ label, value, sub, icon, color, bg }) => (
-          <div key={label} className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
-            <div className="flex items-start justify-between gap-2">
+    return (
+      <div className="space-y-8">
+        {showBoothReady && (
+          <BoothReadyChecklist status={boothReadyStatus} actions={boothReadyActions} onDismiss={hideBoothReady} />
+        )}
+
+        {/* Guests who paid and then left before finishing (last 14 days) */}
+        {(() => {
+          const since = Date.now() - 14 * 86400000;
+          const hits = events.flatMap((ev) => (ev.sessions ?? [])
+            .filter((sess) => sess?.paidUnfinished && Date.parse(sess.createdAt) >= since)
+            .map(() => ev.name || "Untitled event"));
+          if (hits.length === 0) return null;
+          const names = Array.from(new Set(hits));
+          return (
+            <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 dark:border-amber-500/30 dark:bg-amber-500/10 sm:flex-row sm:items-center sm:justify-between" role="status">
               <div>
-                <div className="text-[11px] font-medium text-gray-400 uppercase tracking-wide">{label}</div>
-                <div className={`mt-1.5 text-2xl font-bold ${color} tabular-nums`}>{value}</div>
-                <div className="text-[11px] text-gray-400 mt-0.5 truncate">{sub}</div>
+                <div className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                  {hits.length === 1 ? "A guest paid but didn't finish" : `${hits.length} guests paid but didn't finish`}
+                </div>
+                <p className="mt-0.5 text-sm text-amber-800 dark:text-amber-300">
+                  In the last 14 days at {names.slice(0, 2).join(" and ")}{names.length > 2 ? ` and ${names.length - 2} more` : ""}. Check whether a refund or a free session is due.
+                </p>
               </div>
-              <div className={`${bg} rounded-full p-2.5 flex-shrink-0`}>
-                <svg className={`w-4 h-4 ${color}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  {icon}
-                </svg>
-              </div>
+              <button type="button" onClick={() => setActiveMain("reports")} className={`${BTN_GHOST} flex-shrink-0`}>See in Reports</button>
             </div>
+          );
+        })()}
+
+        <PageHero
+          title={boothIdentityName ? `Welcome back, ${boothIdentityName}` : "Welcome back"}
+          description={`${boothLocation ? `${boothLocation} · ` : ""}${events.length} event${events.length !== 1 ? "s" : ""} · ${templates.length} template${templates.length !== 1 ? "s" : ""} in your library`}
+        >
+          <button type="button" onClick={openLatestEventFromHome} className={BTN_GHOST}>
+            Resume latest
+          </button>
+          <button type="button" onClick={createNewEventFromHome} className={BTN_PRIMARY}>
+            New event
+          </button>
+        </PageHero>
+
+        {/* Booth readiness */}
+        <section aria-labelledby="home-ready">
+          <h2 id="home-ready" className={`${SECTION_TITLE} mb-3`}>Booth readiness</h2>
+          <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} grid grid-cols-2 overflow-hidden xl:grid-cols-4`}>
+            {readiness.map(({ label, ok, value, hint, onClick }, i) => (
+              <button
+                key={label}
+                type="button"
+                onClick={onClick}
+                className={`group flex flex-col items-start p-5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 ${i > 0 ? "border-slate-100 dark:border-slate-800 xl:border-l" : ""} ${i % 2 === 1 ? "border-l xl:border-l" : ""} ${i > 1 ? "border-t xl:border-t-0" : ""} ${FOCUS_VISIBLE}`}
+              >
+                <span className="flex w-full items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {label}
+                  <span className="text-slate-300 transition-colors group-hover:text-slate-500 dark:text-slate-600" aria-hidden="true">
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                  </span>
+                </span>
+                <span className="mt-2 flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  <span className={`h-2 w-2 flex-shrink-0 rounded-full ${ok ? "bg-emerald-500" : "bg-amber-500"}`} aria-hidden="true" />
+                  {value}
+                </span>
+                <span className="mt-1 w-full truncate text-xs text-slate-500 dark:text-slate-400">{hint}</span>
+              </button>
+            ))}
           </div>
-        ))}
-      </div>
+        </section>
 
-      {/* Charts row — Photo Activity & Top Templates */}
-      <div className="grid grid-cols-1 xl:grid-cols-[2fr,1fr] gap-5">
-        {/* Photo Activity Line Chart */}
-        <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-5`}>
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <div className={EYEBROW}>Photo activity</div>
-              <p className="mt-0.5 text-xs text-slate-400">Sessions captured over the last 7 days</p>
-            </div>
-          </div>
-          <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={(() => {
-                const days = [];
-                for (let i = 6; i >= 0; i--) {
-                  const d = new Date();
-                  d.setDate(d.getDate() - i);
-                  const label = d.toLocaleDateString("en", { month: "short", day: "numeric" });
-                  const count = events.reduce((sum, ev) =>
-                    sum + (ev.sessions ?? []).filter(s => {
-                      try {
-                        const sd = new Date(s.createdAt);
-                        return sd.toDateString() === d.toDateString();
-                      } catch { return false; }
-                    }).length, 0);
-                  days.push({ date: label, sessions: count });
-                }
-                return days;
-              })()}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#94a3b8" }} />
-                <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} allowDecimals={false} />
-                <Tooltip contentStyle={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "12px", boxShadow: "0 4px 12px rgba(0,0,0,0.08)" }} />
-                <Line type="monotone" dataKey="sessions" stroke="#2563eb" strokeWidth={2.5} dot={{ fill: "#2563eb", r: 3 }} activeDot={{ r: 5 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Top Templates Donut Chart */}
-        <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-5`}>
-          <div className={`${EYEBROW} mb-4`}>Top templates</div>
-          {templates.length > 0 ? (
-            <>
-              <div className="h-44">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={templates.slice(0, 5).map((t, i) => ({
-                        name: t.name || `Template ${i + 1}`,
-                        value: t.usageCount || (t.sessions?.length ?? Math.max(1, 5 - i)),
-                      }))}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={45}
-                      outerRadius={68}
-                      paddingAngle={3}
-                      dataKey="value"
-                    >
-                      {templates.slice(0, 5).map((_, i) => (
-                        <Cell key={i} fill={["#2563eb", "#06b6d4", "#8b5cf6", "#f59e0b", "#10b981"][i % 5]} />
-                      ))}
-                    </Pie>
-                    <Tooltip />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="mt-2 space-y-1.5">
-                {templates.slice(0, 5).map((t, i) => (
-                  <div key={t.id || i} className="flex items-center gap-2 text-xs">
-                    <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: ["#2563eb", "#06b6d4", "#8b5cf6", "#f59e0b", "#10b981"][i % 5] }} />
-                    <span className="text-slate-500 truncate flex-1">{t.name || `Template ${i + 1}`}</span>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            <div className="h-44 flex items-center justify-center text-sm text-slate-400">No templates yet</div>
-          )}
-        </div>
-      </div>
-
-      {/* Main grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-[1.6fr,1fr] gap-5">
-
-        {/* Left col */}
-        <div className="space-y-5">
-
-          {/* Quick actions */}
-          <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-5`}>
-            <div className={`${EYEBROW} mb-1`}>Quick actions</div>
-            <p className="mt-0.5 text-xs text-slate-400 mb-4">Jump into the most common tasks.</p>
-            <div className="grid grid-cols-2 gap-2.5">
-              {[
-                { label: "Manage events", sub: "Create, edit, or archive events", onClick: openEventsLibrary },
-                { label: "Resume latest", sub: "Jump back into your last event", onClick: openLatestEventFromHome },
-                { label: "Settings", sub: "Camera, printer, storage setup", onClick: () => setActiveMain("settings") },
-                { label: "Account", sub: "Profile, security, and business", onClick: () => setActiveMain("account") },
-                { label: "Help center", sub: "Guides and troubleshooting", onClick: () => setActiveMain("helpcenter") },
-              ].map(({ label, sub, onClick }) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={onClick}
-                  className="rounded-lg border border-slate-200 bg-white p-4 text-left hover:border-blue-200 hover:bg-blue-50/40 transition-all group active:scale-[0.98]"
-                >
-                  <div className="text-sm font-semibold text-slate-800 group-hover:text-blue-700 transition-colors">{label}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">{sub}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Recent events */}
-          <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-5`}>
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <div className={EYEBROW}>Recent events</div>
-                <p className="mt-0.5 text-xs text-slate-400">Jump back into an event editor.</p>
-              </div>
-              <button onClick={openEventsLibrary} className="text-xs text-blue-600 hover:text-blue-700 font-semibold transition-colors">
-                View all →
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr),400px]">
+          {/* Events */}
+          <section aria-labelledby="home-events" className="min-w-0">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="home-events" className={SECTION_TITLE}>Your events</h2>
+              <button onClick={openEventsLibrary} className="text-sm font-medium text-blue-600 transition-colors hover:text-blue-700 dark:text-blue-400">
+                All events
               </button>
             </div>
-
-            <div className="space-y-1.5">
-              {events.slice(0, 5).map((ev) => (
-                <button
-                  key={ev.id}
-                  type="button"
-                  onClick={() => openEventEditor(ev)}
-                  className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-3 text-left hover:border-blue-200 hover:bg-blue-50/30 transition-all group active:scale-[0.98]"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-800 truncate group-hover:text-blue-700 transition-colors">
-                      {ev.name || "Untitled event"}
-                    </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
-                      {ev.date || ev.created || "No date"} · {ev.sessions?.length ?? 0} sessions
-                    </div>
-                  </div>
-                  <svg className="w-4 h-4 text-slate-300 group-hover:text-blue-400 flex-shrink-0 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                  </svg>
-                </button>
-              ))}
-
-              {!hydrated && events.length === 0 && (
-                <div className="space-y-2">
-                  {Array.from({ length: 3 }).map((_, i) => (
-                    <div key={`home-ev-skel-${i}`} className="animate-pulse bg-slate-100 rounded-lg h-12 w-full" />
-                  ))}
+            <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} overflow-hidden`}>
+              {events.length > 0 && (
+                <div className="grid grid-cols-[minmax(0,1fr),120px,100px,32px] items-center gap-4 border-b border-slate-100 px-5 py-2.5 text-xs font-medium text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  <span>Event</span>
+                  <span>Date</span>
+                  <span className="text-right">Sessions</span>
+                  <span />
                 </div>
               )}
-
-              {hydrated && events.length === 0 && (
-                <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center">
-                  <div className="text-sm text-slate-400">No events yet.</div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {events.slice(0, 6).map((ev) => (
                   <button
-                    onClick={createNewEventFromHome}
-                    className="mt-2 text-xs font-semibold text-blue-600 hover:text-blue-700 transition-colors"
+                    key={ev.id}
+                    type="button"
+                    onClick={() => openEventEditor(ev)}
+                    className={`group grid w-full grid-cols-[minmax(0,1fr),120px,100px,32px] items-center gap-4 px-5 py-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 ${FOCUS_VISIBLE}`}
                   >
-                    Create your first event →
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      {currentEvent?.id === ev.id && <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-500" aria-label="Open" />}
+                      <span className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{ev.name || "Untitled event"}</span>
+                    </span>
+                    <span className="text-sm tabular-nums text-slate-500 dark:text-slate-400">{ev.date || ev.created || "—"}</span>
+                    <span className="text-right text-sm tabular-nums text-slate-700 dark:text-slate-300">{ev.sessions?.length ?? 0}</span>
+                    <svg className="h-4 w-4 justify-self-end text-slate-300 transition-colors group-hover:text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </button>
+                ))}
+              </div>
+              {hydrated && events.length === 0 && (
+                <div className="px-6 py-12 text-center">
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">No events yet</div>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">An event holds the branding, templates and session settings for one booking.</p>
+                  <button onClick={createNewEventFromHome} className={`${BTN_PRIMARY} mt-4`}>
+                    Create your first event
                   </button>
                 </div>
               )}
             </div>
-          </div>
-        </div>
+          </section>
 
-        {/* Right col */}
-        <div className="space-y-5">
-
-          {/* System health */}
-          <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-5`}>
-            <div className={`${EYEBROW} mb-4`}>System health</div>
-            <div className="space-y-3">
-              {[
-                {
-                  label: "Printer",
-                  ok: printerOnline,
-                  status: printerOnline ? "Online" : "Offline",
-                },
-                {
-                  label: "Camera",
-                  ok: cameraOnline,
-                  status: cameraOnline ? "Ready" : "Not detected",
-                },
-                {
-                  label: "Storage path",
-                  ok: !!getEffectiveStoragePath(),
-                  status: getEffectiveStoragePath() ? "Configured" : "Not set",
-                },
-                {
-                  label: "Account",
-                  ok: !!(license?.active || gating?.allow),
-                  status: (license?.active || gating?.allow) ? "Active" : "Inactive",
-                },
-              ].map(({ label, ok, status }) => (
-                <div key={label} className="flex items-center justify-between text-sm">
-                  <span className="text-gray-500">{label}</span>
-                  <div className="flex items-center gap-1.5">
-                    <div className={`w-1.5 h-1.5 rounded-full ${ok ? "bg-emerald-400" : "bg-amber-400"}`} />
-                    <span className={`text-xs font-medium ${ok ? "text-emerald-600" : "text-amber-600"}`}>
-                      {status}
-                    </span>
+          {/* At a glance */}
+          <section aria-labelledby="home-glance" className="min-w-0">
+            <h2 id="home-glance" className={`${SECTION_TITLE} mb-3`}>At a glance</h2>
+            <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} overflow-hidden p-5`}>
+              <dl className="grid grid-cols-3 gap-4">
+                {[
+                  { label: "Today", value: sessionsToday },
+                  { label: "Last 7 days", value: weekSessions },
+                  { label: "Events", value: events.length },
+                ].map(({ label, value }) => (
+                  <div key={label}>
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt>
+                    <dd className="mt-1 text-2xl font-semibold tabular-nums tracking-[-0.01em] text-slate-900 dark:text-slate-100">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+                <div className="mb-2 text-xs text-slate-500 dark:text-slate-400">Sessions per day</div>
+                {/* Absolutely sized so the chart takes the card's width, never its own. */}
+                <div className="relative h-36">
+                  <div className="absolute inset-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={activityDays} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.18)" />
+                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+                      <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} allowDecimals={false} width={36} />
+                      <Tooltip cursor={{ stroke: "#cbd5e1" }} contentStyle={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "8px", boxShadow: "0 4px 12px rgba(15,23,42,0.08)", fontSize: 12, color: "#0f172a" }} />
+                      <Line type="monotone" dataKey="sessions" stroke="#2563eb" strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 0 }} isAnimationActive={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
                   </div>
                 </div>
-              ))}
+              </div>
             </div>
-          </div>
-
-          {/* Workspace */}
-          <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-5`}>
-            <div className={`${EYEBROW} mb-4`}>Workspace</div>
-            <div className="space-y-2.5">
-              {[
-                { label: "User", value: user?.name || identity?.username || "Unknown" },
-                { label: "Mode", value: appMode || "—" },
-                { label: "Plan", value: licenseLoading && !plan ? "…" : planDisplayName },
-                { label: "Printer", value: selectedPrinter || "None selected" },
-              ].map(({ label, value }) => (
-                <div key={label} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="text-gray-400 flex-shrink-0">{label}</span>
-                  <span className="text-gray-800 font-medium text-right truncate">{value}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
+          </section>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const getDashboardSectionMeta = () => {
     switch (activeSub) {
@@ -7024,7 +6979,7 @@ This cannot be undone.`
       <div className="mt-6">
         <button
           onClick={() => setOpen(!open)}
-          className={`w-full flex items-center justify-between ${EYEBROW} mb-2`}
+          className={`w-full flex items-center justify-between ${SECTION_TITLE} mb-2`}
         >
           <span>{title}</span>
           <span className="text-slate-400 text-xs">{open ? "−" : "+"}</span>
@@ -7156,6 +7111,7 @@ This cannot be undone.`
       appMode,
       timersEnabled,
       consentEnabled,
+      guestFlow,
       guestExperience,
       storageChoiceEnabled,
       galleryOptionDisabled,
@@ -7239,6 +7195,7 @@ This cannot be undone.`
       appMode: appMode ?? DEFAULT_APP_MODE,
       timersEnabled: timersEnabled ?? false,
       consentEnabled: consentEnabled ?? true,
+      guestFlow: sanitizeGuestFlow(guestFlow),
       guestExperience: sanitizeGuestExperience(guestExperience),
       storageChoiceEnabled: storageChoiceEnabled ?? false,
       galleryOptionDisabled: galleryOptionDisabled ?? false,
@@ -7470,10 +7427,27 @@ This cannot be undone.`
 
   const maxHourValue = Math.max(...sessionsPerHour, 1);
 
-  const reportEvents =
-    reportEventId === "all"
-      ? events
-      : events.filter(ev => ev.id === reportEventId);
+  // Events in the report, each carrying only the sessions inside the chosen
+  // date range, so every figure, table and the CSV below follow the range.
+  const reportRangeStart = (() => {
+    if (reportRange === "all") return null;
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    if (reportRange === "7d") d.setDate(d.getDate() - 6);
+    if (reportRange === "30d") d.setDate(d.getDate() - 29);
+    return d.getTime();
+  })();
+  const reportEvents = (reportEventId === "all"
+    ? events
+    : events.filter(ev => ev.id === reportEventId))
+    .map(ev => reportRangeStart == null ? ev : {
+      ...ev,
+      sessions: (ev.sessions ?? []).filter(sess => {
+        const t = Date.parse(sess?.createdAt);
+        return Number.isFinite(t) && t >= reportRangeStart;
+      }),
+    })
+    .filter(ev => reportRangeStart == null || reportEventId !== "all" || ev.sessions.length > 0);
 
   const reportCurrency =
     reportEvents[0]?.settings?.business?.pricing?.currency ?? "PHP";
@@ -7923,9 +7897,10 @@ This cannot be undone.`
   };
 
   // --- Event save/create/delete ---
-  const saveCurrentEvent = () => {
+  const saveCurrentEvent = (opts) => {
+    const silent = opts?.silent === true;
     if (!currentEvent) {
-      showToast('No event loaded');
+      if (!silent) showToast('No event loaded');
       return;
     }
 
@@ -7950,6 +7925,7 @@ This cannot be undone.`
         appMode,
         timersEnabled,
         consentEnabled,
+        guestFlow,
         guestExperience,
         storageChoiceEnabled,
         galleryOptionDisabled,
@@ -8019,7 +7995,9 @@ This cannot be undone.`
     setEvents(updated);
     setCurrentEvent(updatedEvent);
     native?.setEvents?.(updated, ctx).catch?.(() => { });
-    showToast('Event saved');
+    justSavedRef.current = true;
+    setLastSavedAt(new Date());
+    if (!silent) showToast('Event saved');
   };
 
   // Another device changed events, templates, frames or palettes and the sync has
@@ -8201,6 +8179,7 @@ This cannot be undone.`
       appMode,
       timersEnabled,
       consentEnabled,
+      guestFlow,
       guestExperience,
       storageChoiceEnabled,
       galleryOptionDisabled,
@@ -8275,6 +8254,7 @@ This cannot be undone.`
     appMode,
     timersEnabled,
     consentEnabled,
+    guestFlow,
     guestExperience,
     storageChoiceEnabled,
     galleryOptionDisabled,
@@ -8345,6 +8325,7 @@ This cannot be undone.`
     setNumberOfShots(s.numberOfShots ?? 3);
     setTimersEnabled(s.timersEnabled ?? false);
     setConsentEnabled(s.consentEnabled ?? true);
+    setGuestFlow(sanitizeGuestFlow(s.guestFlow));
     setGuestExperience(sanitizeGuestExperience(s.guestExperience));
     setStorageChoiceEnabled(s.storageChoiceEnabled ?? false);
     setGalleryOptionDisabled(s.galleryOptionDisabled ?? false);
@@ -8598,14 +8579,14 @@ This cannot be undone.`
   // Autosave
   useEffect(() => {
     if (!autosaveEnabled || !currentEvent) return;
+    if (justSavedRef.current) { justSavedRef.current = false; return; }
     if (typeof document !== 'undefined' && document.hidden) return;
 
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     // Use a slightly longer debounce
     autosaveTimer.current = setTimeout(() => {
       try {
-        saveCurrentEvent();
-        showToast('Autosaved');
+        saveCurrentEvent({ silent: true });
       } catch (e) {
         console.error('Autosave failed', e);
         showToast('Autosave failed');
@@ -8634,6 +8615,7 @@ This cannot be undone.`
     price,
     timersEnabled,
     consentEnabled,
+    guestFlow,
     guestExperience,
     storageChoiceEnabled,
     galleryOptionDisabled,
@@ -8724,6 +8706,7 @@ This cannot be undone.`
       id: nextId,
       name: newEventName.trim(),
       created: new Date().toLocaleDateString(),
+      ...(newEventDate ? { date: newEventDate } : {}),
       appearance: appearanceClone,
       appliedTemplates: clonedApplied.appliedTemplates,
       appliedFrames: clonedApplied.appliedFrames,
@@ -8745,6 +8728,7 @@ This cannot be undone.`
     native?.setEvents?.(updated, { userId: identity.userId }).catch?.(() => { });
     setNewEventName("");
     setNewEventNotes("");
+    setNewEventDate("");
     setCopyDesignEnabled(false);
     setCopyDesignFromEventId("");
     showToast(
@@ -8752,6 +8736,143 @@ This cannot be undone.`
         ? `Event created — design copied from "${copySource.name || 'Untitled event'}"`
         : "Event created"
     );
+  };
+
+  // Events page actions. Moved here verbatim from the old per-row buttons so the
+  // Events workspace (components/events) only arranges them.
+  const startBoothForEvent = async (ev) => {
+    try {
+      const evCopy = JSON.parse(JSON.stringify(ev));
+
+      const hasTemplates = Array.isArray(evCopy.appliedTemplates) && evCopy.appliedTemplates.length > 0;
+      if (!hasTemplates) {
+        showToast?.("This event has no templates. Create and apply at least one template first.");
+        setCurrentEvent(evCopy);
+        setActiveMain("dashboard");
+        setActiveSub("templates");
+        return;
+      }
+
+      // The open event takes every current setting, unsaved edits included.
+      // Any other event takes only this booth's camera, printer and storage
+      // setup: the dashboard's state belongs to the open event, and copying
+      // its pricing, consent or guest flow onto another event was wrong.
+      const isOpenEvent = currentEvent?.id === evCopy.id;
+      const boothOnly = Object.fromEntries(
+        MACHINE_LEVEL_SETTING_KEYS.filter((k) => k in settingsToSave).map((k) => [k, settingsToSave[k]])
+      );
+      const mergedEvent = {
+        ...evCopy,
+        settings: { ...(evCopy.settings || {}), ...(isOpenEvent ? settingsToSave : boothOnly) },
+      };
+      const updatedEvents = events.map((item) =>
+        item.id === mergedEvent.id ? mergedEvent : item
+      );
+      setCurrentEvent(mergedEvent);
+      setEvents(updatedEvents);
+      await native?.setEvents?.(updatedEvents, ctx);
+      await native?.setCurrentEventId?.(mergedEvent.id);
+      if (typeof onStartPhotobooth === "function") {
+        onStartPhotobooth(mergedEvent);
+      } else {
+        setActiveMain("dashboard");
+      }
+    } catch (e) {
+      console.error("Start Photo booth failed:", e);
+    }
+  };
+
+  const openGalleryBranding = async (ev) => {
+    if (!galleryAddonEnabled) return;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const session = sessionData?.session;
+      if (!session?.access_token) {
+        showToast?.("Please sign in to open Gallery Branding");
+        return;
+      }
+      // Look up the existing event-level gallery slug
+      const { data: galleryRow } = await supabase
+        .from("galleries")
+        .select("slug")
+        .eq("event_id", ev.id)
+        .is("session_id", null)
+        .maybeSingle();
+      const base = "https://gallery.studiophotuna.com/admin";
+      const path = galleryRow?.slug
+        ? `${base}/gallery/${galleryRow.slug}`
+        : `${base}/event/${ev.id}`;
+      // Append auth tokens in the hash so the gallery site auto-logs in
+      const hash = `access_token=${session.access_token}&refresh_token=${session.refresh_token}&token_type=bearer&expires_in=${session.expires_in ?? 3600}`;
+      window.system?.openExternal?.(`${path}#${hash}`);
+    } catch (err) {
+      showToast?.(err?.message || "Could not open gallery branding");
+    }
+  };
+
+  const openGalleryQr = async (ev) => {
+    if (!galleryAddonEnabled) return;
+    setGalleryQrModal({ ev, loading: true, eventQr: null, error: null });
+    try {
+      const tier = gating?.galleryTier || (gating?.galleryAddon ? 'plus' : 'free');
+      const res = await licensingApi.getEventGallerySessions(ev.id);
+      const eventQrEntry = (res?.sessions ?? []).find(s => !s.sessionId) || null;
+      if (eventQrEntry) {
+        setGalleryQrModal({ ev, loading: false, eventQr: eventQrEntry, error: null });
+      } else {
+        const createRes = await licensingApi.createEventGalleryQr(ev.id, tier);
+        if (createRes?.ok) {
+          setGalleryQrModal({ ev, loading: false, eventQr: { slug: createRes.slug, qrUrl: createRes.qrUrl, expiresAt: createRes.expiresAt }, error: null });
+        } else {
+          setGalleryQrModal({ ev, loading: false, eventQr: null, error: createRes?.error || "Failed to create gallery" });
+        }
+      }
+    } catch (err) {
+      setGalleryQrModal({ ev, loading: false, eventQr: null, error: err?.message || "Failed to load gallery" });
+    }
+  };
+
+  const reloadEvents = async () => {
+    if (!identity?.userId) return;
+    try {
+      const evs = await native?.getEvents?.({ userId: identity.userId });
+      if (Array.isArray(evs) && evs.length > 0) setEvents(evs);
+    } catch { /* silent */ }
+  };
+
+  // The optional event date (YYYY-MM-DD) that sorts Events into Upcoming/Past.
+  // The open event is updated too, so its next save keeps the date.
+  const setEventDate = (ev, date) => {
+    const apply = (item) => {
+      const next = { ...item };
+      if (date) next.date = date; else delete next.date;
+      return next;
+    };
+    const updated = events.map((item) => (item.id === ev.id ? apply(item) : item));
+    setEvents(updated);
+    setCurrentEvent((cur) => (cur && cur.id === ev.id ? apply(cur) : cur));
+    native?.setEvents?.(updated, ctx).catch?.(() => { });
+  };
+
+  const PAYMENT_PROVIDER_LABELS = { paymongo: "PayMongo", stripe: "Stripe", xendit: "Xendit", paypal: "PayPal" };
+  // Same figures the old event rows showed; the open event reads live state.
+  const describeEvent = (ev) => {
+    const isActive = currentEvent?.id === ev.id;
+    const business = isActive
+      ? { activeProvider, paymentEnabled }
+      : (ev.settings?.business ?? {});
+    const payOn = business.paymentEnabled ?? true;
+    return {
+      mode: (isActive ? appMode : ev.settings?.appMode) ?? DEFAULT_APP_MODE,
+      price: Number(isActive
+        ? pricePerSession
+        : (ev.settings?.business?.pricing?.pricePerSession ?? ev.settings?.price ?? 0)) || 0,
+      currency: isActive ? currency : (ev.settings?.business?.pricing?.currency ?? "PHP"),
+      shots: isActive ? numberOfShots : (ev.settings?.numberOfShots ?? "—"),
+      today: completedSessionsToday(ev),
+      total: ev.sessions?.length ?? 0,
+      paymentLabel: payOn ? (PAYMENT_PROVIDER_LABELS[business.activeProvider] || "Enabled") : null,
+    };
   };
 
   async function handleLogoutClick() {
@@ -9624,422 +9745,171 @@ This cannot be undone.`
   if (!hydrated) return <DashboardSkeleton />;
 
   return (
-    <div ref={dashboardRef}>
-    <div className={`${BODY_BG} ${BODY_TEXT} h-screen overflow-hidden antialiased`} style={{ fontFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif' }}>
+    <div ref={dashboardRef} className="photuna-dash photuna-ui">
+    <div className={`${BODY_BG} ${BODY_TEXT} h-screen overflow-hidden antialiased`} >
       {/* ===== Shell: Sidebar + Main ===== */}
-      <div className="flex h-screen bg-[radial-gradient(circle_at_top,_rgba(37,99,235,0.06),_transparent_32%),linear-gradient(180deg,_#f8faff_0%,_#f1f5f9_100%)] dark:bg-none dark:bg-slate-950">
-        {/* Mobile sidebar backdrop */}
-        {sidebarOpen && (
-          <div
-            className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px] xl:hidden"
-            onClick={() => setSidebarOpen(false)}
-          />
+      <div className="flex h-screen bg-slate-50 dark:bg-slate-950">
+        {/* Backdrop while the narrow-window sidebar is open over the page */}
+        {sidebarOverlay && (
+          <div className="fixed inset-0 z-30 bg-slate-900/20" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
         )}
 
-        {/* --- Left Sidebar --- */}
-        <aside className={`fixed xl:relative h-screen w-[280px] ${sidebarCollapsed ? "xl:w-[76px]" : ""} flex-shrink-0 border-r border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/90 backdrop-blur-xl flex flex-col shadow-[10px_0_40px_rgba(15,23,42,0.06)] dark:shadow-[10px_0_40px_rgba(0,0,0,0.4)] z-40 transition-[width,transform] duration-300 ease-in-out ${sidebarOpen ? "translate-x-0" : "-translate-x-full xl:translate-x-0"}`}>
+        {/* --- Left Sidebar ---
+            Event-first: Home and Events, then the open event with its parts,
+            then the booth machine, then the business, then help and account.
+            The outer box holds the space in the layout; the aside can widen
+            over the page on narrow windows without moving the content. */}
+        <div className={`relative h-screen flex-shrink-0 transition-[width] duration-200 ease-out ${wideWindow && !sidebarCollapsed ? "w-[232px]" : "w-14"}`}>
+        <aside className={`absolute inset-y-0 left-0 flex flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ease-out dark:border-slate-800 dark:bg-slate-900 ${navCollapsed ? "w-14" : "w-[232px]"} ${sidebarOverlay ? "z-40 shadow-xl" : "z-10"}`}>
           {/* Brand */}
-          <div className={`flex items-center gap-2.5 px-5 pt-5 pb-1 ${sidebarCollapsed ? "xl:flex-col xl:gap-2 xl:px-2" : ""}`}>
-            <img
-              src={process.env.PUBLIC_URL + "/logo512.png"}
-              alt=""
-              className="h-9 w-9 flex-shrink-0 dark:brightness-0 dark:invert"
-            />
+          <div className={`flex h-16 flex-shrink-0 items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 ${navCollapsed ? "justify-center px-0" : "px-4"}`}>
+            {navCollapsed ? (
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                title="Expand sidebar"
+                aria-label="Expand sidebar"
+                aria-expanded="false"
+                className={`flex h-11 w-11 items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 ${FOCUS_VISIBLE}`}
+              >
+                <img src={process.env.PUBLIC_URL + "/logo512.png"} alt="" className="h-9 w-9 dark:brightness-0 dark:invert" />
+              </button>
+            ) : (
+              <img
+                src={process.env.PUBLIC_URL + "/logo512.png"}
+                alt=""
+                className="h-9 w-9 flex-shrink-0 dark:brightness-0 dark:invert"
+              />
+            )}
             <img
               src={process.env.PUBLIC_URL + "/logo-dark.png"}
               alt="Studio Photuna"
               className={`h-8 w-auto min-w-0 dark:brightness-0 dark:invert ${navLabel}`}
             />
-            {/* Collapse / expand — desktop only; the mobile drawer has its own close button */}
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed((c) => !c)}
-              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-expanded={!sidebarCollapsed}
-              className={`hidden xl:flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 active:scale-95 ${sidebarCollapsed ? "" : "ml-auto"}`}
-            >
-              <svg className={`h-4 w-4 transition-transform duration-300 ${sidebarCollapsed ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M11 19l-7-7 7-7M18 19l-7-7 7-7" />
-              </svg>
-            </button>
-          </div>
-
-          {/* Account summary */}
-          <div className={`relative border-b border-slate-200/80 dark:border-slate-700/80 px-4 py-4 ${sidebarCollapsed ? "xl:px-2" : ""}`}>
-            {/* Close button — mobile only */}
-            <button
-              type="button"
-              className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition xl:hidden"
-              onClick={() => setSidebarOpen(false)}
-            >
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setActiveMain("account"); setSidebarOpen(false); }}
-              title={sidebarCollapsed ? sidebarDisplayName : undefined}
-              className={`group w-full flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-slate-100/70 active:scale-[0.99] ${sidebarCollapsed ? "xl:justify-center" : ""}`}
-            >
-              <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-xl bg-slate-200">
-                {profileImage ? (
-                  <img
-                    src={profileImage}
-                    alt="Profile"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div
-                    className="flex h-full w-full items-center justify-center text-sm font-semibold text-white"
-                    style={{
-                      background: `linear-gradient(135deg, ${ACCENT_COLOR}, #7c3aed)`,
-                    }}
-                  >
-                    {sidebarInitial}
-                  </div>
-                )}
-              </div>
-
-              <div className={`min-w-0 flex-1 text-left ${navLabel}`}>
-                <div className="truncate text-sm font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-600">
-                  {sidebarDisplayName}
-                </div>
-                <div className="truncate text-xs text-slate-500 dark:text-slate-400">
-                  {sidebarEmail}
-                </div>
-              </div>
-
-              <svg
-                className={`h-4 w-4 flex-shrink-0 text-slate-300 transition group-hover:text-blue-500 ${navLabel}`}
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
+            {!navCollapsed && (
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                aria-expanded="true"
+                className={`ml-auto flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 ${FOCUS_VISIBLE}`}
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.8}
-                  d="M9 5l7 7-7 7"
-                />
-              </svg>
-            </button>
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M11 19l-7-7 7-7M18 19l-7-7 7-7" />
+                </svg>
+              </button>
+            )}
           </div>
 
-          {/* Main nav — clicking any nav item also closes the mobile sidebar */}
-          <div className={`flex-1 overflow-y-auto px-4 py-4 ${sidebarCollapsed ? "xl:px-2" : ""}`} onClick={() => setSidebarOpen(false)}>
-            <div className="space-y-5">
-              <div>
-                <div className={`mb-2 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500 ${navLabel}`}>
-                  Main
-                </div>
-                <div className="space-y-1">
-                  {[
-                    {
-                      id: "home",
-                      label: "Home",
-                      icon: (
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={1.75}
-                          d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"
-                        />
-                      ),
-                    },
-                    {
-                      id: "events",
-                      label: "Events",
-                      icon: (
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={1.75}
-                          d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                        />
-                      ),
-                    },
-                    {
-                      id: "dashboard",
-                      label: "Dashboard",
-                      icon: (
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={1.75}
-                          d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"
-                        />
-                      ),
-                    },
-                  ].map(({ id, label, icon }) => {
-                    const active = activeMain === id;
-                    return (
-                      <button
-                        key={id}
-                        id={`nav-${id}`}
-                        title={sidebarCollapsed ? label : undefined}
-                        onClick={() => setActiveMain(id)}
-                        className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${navCollapse} transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${active
-                          ? "bg-blue-50 text-blue-700 shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]"
-                          : "text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
-                          }`}
-                      >
-                        <svg
-                          className={`h-4 w-4 flex-shrink-0 ${active ? "text-blue-600" : "text-slate-400"
-                            }`}
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          {icon}
-                        </svg>
-                        <span className={navLabel}>{label}</span>
+          {/* Navigation — choosing an item also closes the overlay sidebar */}
+          <nav className={`min-h-0 flex-1 overflow-y-auto py-3 ${navCollapsed ? "px-2" : "px-3"}`} onClick={() => setSidebarOpen(false)} aria-label="Main">
+            <div className="space-y-0.5">
+              {navItem({ id: "home", label: "Home", icon: NAV_ICONS.home, active: activeMain === "home", onClick: () => setActiveMain("home") })}
+              {navItem({ id: "events", label: "Events", icon: NAV_ICONS.events, active: activeMain === "events", onClick: () => setActiveMain("events"), badge: events.length || null })}
+            </div>
 
-                        {id === "events" && events.length > 0 && !sidebarCollapsed && (
-                          <span className="ml-auto rounded-full bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
-                            {events.length}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <div className={`mb-2 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500 ${navLabel}`}>
-                  Configure
-                </div>
-                <button
-                  id="nav-settings"
-                  title={sidebarCollapsed ? "Settings" : undefined}
-                  onClick={() => setActiveMain("settings")}
-                  className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${navCollapse} transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${activeMain === "settings"
-                    ? "bg-blue-50 text-blue-700 shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
-                    }`}
-                >
-                  <svg
-                    className={`h-4 w-4 flex-shrink-0 ${activeMain === "settings" ? "text-blue-600" : "text-slate-400"
-                      }`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.75}
-                      d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                  </svg>
-                  <span className={navLabel}>Settings</span>
-                </button>
-
-                {/* Billing is a destination in its own right, not a sub-tab of
-                    Account Central. The "subscription" route already existed but
-                    nothing navigated to it. */}
-                <button
-                  title={sidebarCollapsed ? "Billing & Gallery" : undefined}
-                  onClick={() => setActiveMain("subscription")}
-                  className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${navCollapse} transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${activeMain === "subscription"
-                    ? "bg-blue-50 text-blue-700 shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
-                    }`}
-                >
-                  <svg
-                    className={`h-4 w-4 flex-shrink-0 ${activeMain === "subscription" ? "text-blue-600" : "text-slate-400"}`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.8}
-                      d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"
-                    />
-                  </svg>
-                  <span className={navLabel}>Billing &amp; Gallery</span>
-                </button>
-
-                <button
-                  title={sidebarCollapsed ? "Remote Booth" : undefined}
-                  onClick={() => setActiveMain("booths")}
-                  className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${navCollapse} transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${activeMain === "booths"
-                    ? "bg-blue-50 text-blue-700 shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
-                    }`}
-                >
-                  <svg
-                    className={`h-4 w-4 flex-shrink-0 ${activeMain === "booths" ? "text-blue-600" : "text-slate-400"
-                      }`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.75}
-                      d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.14 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"
-                    />
-                  </svg>
-                  <span className={navLabel}>Remote Booth</span>
-                </button>
-              </div>
-
-              <div>
-                <div className={`mb-2 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500 ${navLabel}`}>
-                  Insights
-                </div>
-                <button
-                  id="nav-reports"
-                  title={sidebarCollapsed ? "Reports" : undefined}
-                  onClick={() => setActiveMain("reports")}
-                  className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${navCollapse} transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${activeMain === "reports"
-                    ? "bg-blue-50 text-blue-700 shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
-                    }`}
-                >
-                  <svg
-                    className={`h-4 w-4 flex-shrink-0 ${activeMain === "reports" ? "text-blue-600" : "text-slate-400"
-                      }`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.75}
-                      d="M11 3v18M4 14l7-7 9 9"
-                    />
-                  </svg>
-                  <span className={navLabel}>Reports</span>
-                </button>
-              </div>
-
-              {currentEvent && !sidebarCollapsed && (
-                <div className="mx-1">
-                  <div className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                    Active event
+            {/* The open event and its parts (the rail has nothing to show without one) */}
+            {(currentEvent || !navCollapsed) && (
+            <div className={navCollapsed ? "mt-2 border-t border-slate-200 pt-2 dark:border-slate-800" : "mt-5"}>
+              {currentEvent ? (
+                <>
+                  <div className={`mb-1 flex h-6 items-center gap-2 px-3 ${navLabel}`}>
+                    <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+                    <span className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100" title={currentEvent.name || "Untitled event"}>
+                      {currentEvent.name || "Untitled event"}
+                    </span>
                   </div>
-                  <button
-                    onClick={() => setActiveMain("dashboard")}
-                    className="w-full rounded-lg border border-blue-100 bg-gradient-to-br from-blue-50 to-white px-3 py-3 text-left transition-all hover:border-blue-200 hover:shadow-sm active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="truncate text-xs font-semibold text-blue-900">
-                        {currentEvent.name || "Untitled"}
-                      </div>
-                      <span className="h-2 w-2 flex-shrink-0 rounded-full bg-emerald-400" />
-                    </div>
-                    <div className="mt-1 text-[11px] text-blue-500">
-                      Open event workspace
-                    </div>
-                  </button>
+                  <div className="space-y-0.5">
+                    {EVENT_SECTIONS.map((sec) =>
+                      navItem({
+                        id: `tab-${sec.id.replace(/\s+/g, "-")}`,
+                        rawId: true,
+                        label: navCollapsed ? `${currentEvent.name || "Event"}: ${sec.label}` : sec.label,
+                        icon: sec.icon,
+                        active: activeMain === "dashboard" && activeSub === sec.id,
+                        onClick: () => { setActiveMain("dashboard"); setActiveSub(sec.id); },
+                        nested: true,
+                      })
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className={`mx-1 rounded-lg border border-dashed border-slate-200 px-3 py-3 dark:border-slate-700 ${navLabel}`}>
+                  <div className="text-xs font-medium text-slate-700 dark:text-slate-300">No event open</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">Open one from Events to edit its look, templates and session.</p>
                 </div>
               )}
             </div>
-          </div>
+            )}
 
-          {/* Bottom nav */}
-          <div className={`space-y-4 border-t border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/80 px-4 pb-5 pt-4 ${sidebarCollapsed ? "xl:px-2" : ""}`}>
-            <div className="space-y-1">
-              {[
-                {
-                  id: "helpcenter",
-                  label: "Help Center",
-                  icon: (
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.75}
-                      d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  ),
-                },
-              ].map(({ id, label, icon }) => (
-                <button
-                  key={id}
-                  id={`nav-${id}`}
-                  title={sidebarCollapsed ? label : undefined}
-                  onClick={() => setActiveMain(id)}
-                  className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${navCollapse} transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${activeMain === id
-                    ? "bg-blue-50 text-blue-700 shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
-                    }`}
-                >
-                  <svg
-                    className={`h-4 w-4 flex-shrink-0 ${activeMain === id ? "text-blue-600" : "text-slate-400"
-                      }`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    {icon}
-                  </svg>
-                  <span className={navLabel}>{label}</span>
-                </button>
-              ))}
+            <div className={navCollapsed ? "mt-2 border-t border-slate-200 pt-2 dark:border-slate-800" : "mt-5"}>
+              <div className={`mb-1 flex h-6 items-center px-3 text-xs font-medium text-slate-400 dark:text-slate-500 ${navLabel}`}>Booth</div>
+              <div className="space-y-0.5">
+                {navItem({ id: "settings", label: "Booth setup", icon: NAV_ICONS.settings, active: activeMain === "settings", onClick: () => setActiveMain("settings") })}
+                {navItem({ id: "booths", label: "Remote booths", icon: NAV_ICONS.booths, active: activeMain === "booths", onClick: () => setActiveMain("booths") })}
+              </div>
             </div>
 
-            <button
-              onClick={() => setRunTour(true)}
-              title={sidebarCollapsed ? "Take a tour" : undefined}
-              className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 transition-all hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 active:scale-[0.98] ${navCollapse}`}
-            >
-              <svg className="h-4 w-4 flex-shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-              </svg>
-              <span className={navLabel}>Take a tour</span>
-            </button>
+            <div className={navCollapsed ? "mt-2 border-t border-slate-200 pt-2 dark:border-slate-800" : "mt-5"}>
+              <div className={`mb-1 flex h-6 items-center px-3 text-xs font-medium text-slate-400 dark:text-slate-500 ${navLabel}`}>Business</div>
+              <div className="space-y-0.5">
+                {navItem({ id: "reports", label: "Reports", icon: NAV_ICONS.reports, active: activeMain === "reports", onClick: () => setActiveMain("reports") })}
+                {navItem({ id: "subscription", label: "Billing & gallery", icon: NAV_ICONS.billing, active: activeMain === "subscription", onClick: () => setActiveMain("subscription") })}
+              </div>
+            </div>
+          </nav>
 
-            <div className="border-t border-slate-200/80 dark:border-slate-700/80 pt-4">
+          {/* Footer: help, then who is signed in */}
+          <div className={`flex-shrink-0 border-t border-slate-200 py-2 dark:border-slate-800 ${navCollapsed ? "px-2" : "px-3"}`}>
+            <div className="space-y-0.5" onClick={() => setSidebarOpen(false)}>
+              {navItem({ id: "helpcenter", label: "Help center", icon: NAV_ICONS.help, active: activeMain === "helpcenter", onClick: () => setActiveMain("helpcenter") })}
+              {navItem({ id: "tour", label: "Take a tour", icon: NAV_ICONS.tour, active: false, onClick: () => setRunTour(true) })}
+            </div>
+            <div className={`mt-2 flex items-center gap-1 border-t border-slate-200 pt-2 dark:border-slate-800 ${navCollapsed ? "flex-col" : ""}`}>
               <button
-                onClick={handleLogoutClick}
-                title={sidebarCollapsed ? "Sign out" : undefined}
-                className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-red-500 transition-all hover:bg-red-50 hover:text-red-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${navCollapse}`}
+                type="button"
+                onClick={() => { setActiveMain("account"); setSidebarOpen(false); }}
+                title={navCollapsed ? sidebarDisplayName : "Account"}
+                aria-label={navCollapsed ? `Account: ${sidebarDisplayName}` : undefined}
+                className={`group flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1.5 text-left transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 ${activeMain === "account" ? "bg-slate-100 dark:bg-slate-800" : ""} ${navCollapsed ? "w-full justify-center px-0" : "px-2"} ${FOCUS_VISIBLE}`}
               >
-                <svg
-                  className="h-4 w-4 flex-shrink-0"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={1.75}
-                    d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-                  />
+                <span className="h-7 w-7 flex-shrink-0 overflow-hidden rounded-full bg-slate-200">
+                  {profileImage ? (
+                    <img src={profileImage} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center text-xs font-semibold text-white" style={{ background: ACCENT_COLOR }}>
+                      {sidebarInitial}
+                    </span>
+                  )}
+                </span>
+                <span className={`min-w-0 ${navLabel}`}>
+                  <span className="block truncate text-sm font-medium text-slate-900 dark:text-slate-100">{sidebarDisplayName}</span>
+                  <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{sidebarEmail}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogoutClick}
+                title="Sign out"
+                aria-label="Sign out"
+                className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10 dark:hover:text-red-400 ${FOCUS_VISIBLE}`}
+              >
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d={NAV_ICONS.signout} />
                 </svg>
-                <span className={navLabel}>Sign out</span>
               </button>
             </div>
           </div>
         </aside>
+        </div>
 
         {/* --- Main Content --- */}
         <div className="min-h-0 min-w-0 flex-1 bg-transparent">
-          {/* Hamburger — tablet/mobile only, hidden once sidebar is open or on desktop */}
-          {!sidebarOpen && (
-            <button
-              type="button"
-              className="fixed top-3 left-3 z-50 flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-95 transition xl:hidden"
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Open navigation"
-            >
-              <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            </button>
-          )}
-
           <main className="h-full min-h-0 overflow-y-auto">
-            <div className="mx-auto w-full max-w-[1600px] px-4 pt-14 pb-4 xl:pt-6 xl:pb-6 xl:px-8 2xl:px-10">
+                        {/* Forms and reading pages get a measured width; lists, reports and the
+                event workspace use the whole screen. */}
+            <div className={`mx-auto w-full ${["account", "subscription", "helpcenter", "booths", "settings"].includes(activeMain) ? "max-w-[1240px]" : "max-w-[1600px]"} px-6 pt-6 pb-10 xl:px-8 2xl:px-10`}>
 
               {activeMain === "home" && renderHomeDashboard()}
 
@@ -10064,64 +9934,45 @@ This cannot be undone.`
                 </div>
               )}
 
-              {activeMain === "dashboard" && currentEvent && (
-                <div className="mb-4">
-                  {/* Breadcrumb */}
-                  <div className="flex items-center gap-1.5 mb-3 px-0.5">
-                    <button
-                      type="button"
-                      onClick={() => { setCurrentEvent(null); setActiveMain("events"); }}
-                      className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
-                    >
-                      Events
-                    </button>
-                    <svg className="h-3 w-3 text-gray-300 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                    </svg>
-                    <span className="text-xs font-medium text-gray-600 truncate max-w-[260px]">
-                      {currentEvent?.name || "Untitled event"}
-                    </span>
-                  </div>
-
-                  {/* Event header card */}
-                  <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} px-6 py-5`}>
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                      {/* Left: identity */}
+              {/* Event bar: where you are, and Save / Start always in reach */}
+              {activeMain === "dashboard" && currentEvent && (() => {
+                const section = EVENT_SECTIONS.find((x) => x.id === activeSub) || EVENT_SECTIONS[0];
+                const nTemplates = Array.isArray(currentEvent?.appliedTemplates) ? currentEvent.appliedTemplates.length : 0;
+                const nFrames = Array.isArray(currentEvent?.appliedFrames) ? currentEvent.appliedFrames.length : 0;
+                const mode = currentEvent?.settings?.appMode ?? appMode ?? DEFAULT_APP_MODE;
+                return (
+                  <div className="sticky top-0 z-20 -mx-6 -mt-6 mb-6 border-b border-slate-200 bg-slate-50 px-6 pb-4 pt-5 dark:border-slate-800 dark:bg-slate-950 xl:-mx-8 xl:px-8 2xl:-mx-10 2xl:px-10">
+                    <div className="flex flex-wrap items-end justify-between gap-4">
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <h2 className="text-xl font-bold text-gray-900 tracking-tight truncate max-w-[360px]">
-                            {currentEvent?.name || "Untitled event"}
-                          </h2>
-                          <span className="flex-shrink-0 rounded-full bg-blue-50 border border-blue-100 px-2.5 py-0.5 text-[11px] font-semibold text-blue-600 uppercase tracking-wide">
-                            {currentEvent?.settings?.appMode ?? appMode ?? DEFAULT_APP_MODE}
-                          </span>
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400">
-                          <span>{Array.isArray(currentEvent?.appliedTemplates) ? currentEvent.appliedTemplates.length : 0} template{(Array.isArray(currentEvent?.appliedTemplates) ? currentEvent.appliedTemplates.length : 0) !== 1 ? "s" : ""}</span>
-                          <span className="text-gray-200">·</span>
-                          <span>{Array.isArray(currentEvent?.appliedFrames) ? currentEvent.appliedFrames.length : 0} frame{(Array.isArray(currentEvent?.appliedFrames) ? currentEvent.appliedFrames.length : 0) !== 1 ? "s" : ""}</span>
-                          <span className="text-gray-200">·</span>
-                          <span>{currentEvent?.settings?.numberOfShots ?? numberOfShots ?? "—"} shots per session</span>
-                        </div>
+                        <nav className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
+                          <button
+                            type="button"
+                            onClick={() => { setCurrentEvent(null); setActiveMain("events"); }}
+                            className="transition-colors hover:text-slate-900 dark:hover:text-slate-100"
+                          >
+                            Events
+                          </button>
+                          <span aria-hidden="true">/</span>
+                          <span className="max-w-[360px] truncate font-medium text-slate-700 dark:text-slate-300">{currentEvent?.name || "Untitled event"}</span>
+                        </nav>
+                        <h1 className="mt-1 text-2xl font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-100">{section.label}</h1>
+                        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                          {section.description}
+                        </p>
                       </div>
-
-                      {/* Right: actions */}
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <label className="flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={autosaveEnabled}
-                            onChange={(e) => setAutosaveEnabled(e.target.checked)}
-                            className="w-3.5 h-3.5 rounded accent-blue-600"
-                          />
-                          Autosave
-                        </label>
-                        <div className="w-px h-5 bg-slate-200 mx-0.5" />
-                        <button
-                          type="button"
-                          onClick={saveCurrentEvent}
-                          className={BTN_GHOST}
-                        >
+                      <div className="flex flex-shrink-0 flex-wrap items-center gap-3">
+                        <span className="hidden text-xs text-slate-500 dark:text-slate-400 2xl:inline">
+                          <span className="capitalize">{mode}</span>
+                          {" · "}{nTemplates} template{nTemplates !== 1 ? "s" : ""}
+                          {" · "}{nFrames} frame{nFrames !== 1 ? "s" : ""}
+                          {" · "}{currentEvent?.settings?.numberOfShots ?? numberOfShots ?? "—"} shots
+                        </span>
+                        <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400" role="status" aria-live="polite">
+                          {lastSavedAt
+                            ? `${autosaveEnabled ? "Autosaved" : "Saved"} ${lastSavedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+                            : autosaveEnabled ? "Autosave on" : "Not saved this session"}
+                        </span>
+                        <button type="button" onClick={saveCurrentEvent} className={BTN_GHOST}>
                           Save
                         </button>
                         <button
@@ -10158,58 +10009,16 @@ This cannot be undone.`
                           }}
                           className={BTN_PRIMARY}
                         >
-                          <svg className="mr-1.5 h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
+                          <svg className="mr-1.5 h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M8 5v14l11-7z" />
                           </svg>
-                          Start Booth
+                          Start booth
                         </button>
                       </div>
                     </div>
                   </div>
-                </div>
-              )}
-
-              {/* DASHBOARD SUB-TABS */}
-              {activeMain === "dashboard" && currentEvent && (
-                <div className="mb-5 overflow-x-auto">
-                  <div className="flex border-b border-slate-200 min-w-max">
-                    {/* Three groups, not eight equal peers: the design surfaces,
-                        then how the session behaves, then what it produced. The
-                        gap flag marks where each group ends. */}
-                    {[
-                      ["branding", "Appearance"],
-                      ["templates", "Templates"],
-                      ["frames", "Frames"],
-                      ["tones", "Tones"],
-                      ["background color", "Colors", { gap: true }],
-                      ["controls", "Session", { gap: true }],
-                      ["analytics", "Analytics"],
-                      ["sharing", "Preview"],
-                    ].map(([tab, label, opts]) => (
-                      // The divider is its own element rather than padding on the
-                      // button — putting it on the button made Colors and Session
-                      // wider than every other tab.
-                      <React.Fragment key={tab}>
-                        <button
-                          id={`tab-${tab.replace(/\s+/g, "-")}`}
-                          type="button"
-                          onClick={() => setActiveSub(tab)}
-                          className={`relative px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${
-                            activeSub === tab
-                              ? "text-blue-600 border-blue-600"
-                              : "text-gray-500 border-transparent hover:text-gray-900 hover:border-gray-300"
-                          }`}
-                        >
-                          {label}
-                        </button>
-                        {opts?.gap && (
-                          <span aria-hidden="true" className="self-center mx-1.5 h-4 w-px flex-shrink-0 bg-slate-200 dark:bg-slate-700" />
-                        )}
-                      </React.Fragment>
-                    ))}
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* ===== CONTENT AREA ===== */}
 
@@ -10220,21 +10029,22 @@ This cannot be undone.`
 
               {activeMain === "booths" && (
                 <div className="space-y-4">
-                  <div className="relative overflow-hidden rounded-xl border border-white/20 bg-gradient-to-br from-blue-500 via-blue-600 to-blue-800 px-6 py-6 text-white shadow-[0_8px_24px_rgba(37,99,235,0.15)]">
-                    <WavePattern />
-                    <div className="relative z-10">
-                      <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">Remote</div>
-                      <h2 className="mt-3 text-2xl font-bold tracking-tight" style={{ fontFamily: '"Fraunces", ui-serif, Georgia, serif' }}>Remote Booths</h2>
-                      <p className="mt-1.5 text-sm text-white/80">Monitor and control connected booth devices.</p>
-                    </div>
-                  </div>
+                  <PageHero
+                    title="Remote Booths"
+                    description="Monitor and control connected booth devices."
+                  />
 
                   {boothsLoading ? (
-                    <div className="text-sm text-slate-500 px-1">Loading booths...</div>
+                    <div className="px-1 text-sm text-slate-500 dark:text-slate-400">Loading booths…</div>
                   ) : booths.length === 0 ? (
-                    <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-8 text-center`}>
-                      <div className="text-sm text-slate-400">No booths registered yet.</div>
-                      <div className="mt-1 text-xs text-slate-400">Start your booth app to register it automatically.</div>
+                    <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} px-8 py-16 text-center`}>
+                      <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                        <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d={NAV_ICONS.booths} />
+                        </svg>
+                      </div>
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">No booths registered yet</div>
+                      <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500 dark:text-slate-400">Start your booth app to register it automatically. Each booth then shows here with its status, version and remote controls.</p>
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -10319,95 +10129,103 @@ This cannot be undone.`
               {activeMain === "reports" && (
                 <div className="space-y-5">
 
-                  {/* ===== Header — gradient banner ===== */}
-                  <div className="relative overflow-hidden rounded-xl border border-white/20 bg-gradient-to-br from-blue-500 via-blue-600 to-blue-800 px-6 py-6 text-white shadow-[0_8px_24px_rgba(37,99,235,0.15)]">
-                    <WavePattern />
-                    <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">Analytics</div>
-                        <h2 className="mt-3 text-2xl font-bold tracking-tight" style={{ fontFamily: '"Fraunces", ui-serif, Georgia, serif' }}>Reports</h2>
-                        <p className="mt-1.5 text-sm text-white/80">Session activity, revenue, and performance metrics.</p>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <select
-                          value={reportEventId}
-                          onChange={(e) => setReportEventId(e.target.value)}
-                          className="rounded-lg border border-white/25 bg-white/15 px-4 py-2 text-sm text-white font-medium outline-none hover:bg-white/25 transition"
+                  {/* ===== Header ===== */}
+                  <PageHero
+                    title="Reports"
+                    description="Session activity, revenue, and performance metrics."
+                  >
+                    <select
+                      value={reportEventId}
+                      onChange={(e) => setReportEventId(e.target.value)}
+                      aria-label="Event"
+                      className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 outline-none transition hover:border-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <option value="all">All events</option>
+                      {events.map(ev => (
+                        <option key={ev.id} value={ev.id}>{ev.name}</option>
+                      ))}
+                    </select>
+                    <div className="inline-flex h-10 rounded-lg border border-slate-300 bg-white p-0.5 dark:border-slate-600 dark:bg-slate-800" role="radiogroup" aria-label="Date range">
+                      {[["today", "Today"], ["7d", "7 days"], ["30d", "30 days"], ["all", "All time"]].map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="radio"
+                          aria-checked={reportRange === id}
+                          onClick={() => setReportRange(id)}
+                          className={`rounded-md px-3 text-sm transition-colors ${FOCUS_VISIBLE} ${reportRange === id
+                            ? "bg-slate-100 font-semibold text-slate-900 dark:bg-slate-700 dark:text-slate-100"
+                            : "font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"}`}
                         >
-                          <option value="all" className="text-slate-900">All events</option>
-                          {events.map(ev => (
-                            <option key={ev.id} value={ev.id} className="text-slate-900">{ev.name}</option>
-                          ))}
-                        </select>
-                        <button onClick={exportReportCSV} className="inline-flex items-center justify-center rounded-lg bg-white px-5 py-2 text-sm font-semibold text-blue-700 shadow-md transition hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]">
-                          Export CSV
+                          {label}
                         </button>
-                      </div>
+                      ))}
                     </div>
-                  </div>
+                    <button onClick={exportReportCSV} className={`${BTN_GHOST} h-10 py-0`}>
+                      Export CSV
+                    </button>
+                  </PageHero>
 
-                  {/* ===== Time-scoped KPI grid ===== */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {/* ===== Periods: one strip, read left to right ===== */}
+                  <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} grid grid-cols-2 lg:grid-cols-4 divide-slate-100 dark:divide-slate-800 lg:divide-x`}>
                     {[
                       { label: "Today", sessions: reportSessionsToday, revenue: reportRevenueToday },
-                      { label: "This Week", sessions: reportSessionsThisWeek, revenue: reportRevenueThisWeek },
-                      { label: "This Month", sessions: reportSessionsThisMonth, revenue: reportRevenueThisMonth },
-                      { label: "All Time", sessions: reportSessions.length, revenue: reportGross },
+                      { label: "This week", sessions: reportSessionsThisWeek, revenue: reportRevenueThisWeek },
+                      { label: "This month", sessions: reportSessionsThisMonth, revenue: reportRevenueThisMonth },
+                      { label: { today: "Today (range)", "7d": "Last 7 days", "30d": "Last 30 days" }[reportRange] || "All time", sessions: reportSessions.length, revenue: reportGross },
                     ].map(({ label, sessions, revenue }) => (
-                      <div key={label} className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
-                        <div className={EYEBROW}>{label}</div>
-                        <div className="mt-2 text-xl font-bold tabular-nums text-slate-900">{sessions}</div>
-                        <div className="text-xs text-slate-400">sessions</div>
-                        <div className="mt-1 text-lg font-semibold tabular-nums text-blue-600">{fmtAmt(revenue, reportCurrency)}</div>
-                        <div className="text-xs text-slate-400">revenue</div>
+                      <div key={label} className="p-5">
+                        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</div>
+                        <div className="mt-2 flex items-baseline gap-1.5">
+                          <span className="text-2xl font-semibold tabular-nums tracking-[-0.01em] text-slate-900 dark:text-slate-100">{sessions}</span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400">sessions</span>
+                        </div>
+                        <div className="mt-1 text-sm font-medium tabular-nums text-slate-700 dark:text-slate-300">
+                          {fmtAmt(revenue, reportCurrency)} <span className="font-normal text-slate-500 dark:text-slate-400">revenue</span>
+                        </div>
                       </div>
                     ))}
                   </div>
 
-                  {/* ===== Summary stat pills ===== */}
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                    {[
-                      { label: "Total Photos", value: reportPhotos.toLocaleString(), color: "text-slate-900" },
-                      { label: "Completion Rate", value: `${reportConversionRate}%`, color: reportConversionRate >= 80 ? "text-emerald-600" : reportConversionRate >= 50 ? "text-amber-600" : "text-red-500" },
-                      { label: "Avg Sessions / Event", value: reportAvgSessionsPerEvent, color: "text-slate-900" },
-                      { label: "Avg Photos / Session", value: reportAvgPhotosPerSession, color: "text-slate-900" },
-                      { label: "Peak Hour", value: `${peakHour}:00`, color: "text-blue-600" },
-                    ].map(({ label, value, color }) => (
-                      <div key={label} className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
-                        <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">{label}</div>
-                        <div className={`mt-1.5 text-xl font-bold tabular-nums ${color}`}>{value}</div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* ===== Extended analytics: mode, quality, revenue detail ===== */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    {[
-                      { label: "Rental Sessions", value: reportRentalSessions, color: "text-amber-600", sub: "no revenue" },
-                      { label: "Business Sessions", value: reportBusinessSessions, color: "text-blue-600", sub: "with payment" },
-                      { label: "Offline Sessions", value: reportOfflineCount, color: "text-slate-700", sub: "saved locally" },
-                      { label: "Avg Duration", value: reportAvgDurationMin != null ? `${reportAvgDurationMin} min` : "—", color: "text-slate-900", sub: "per session" },
-                    ].map(({ label, value, color, sub }) => (
-                      <div key={label} className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
-                        <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">{label}</div>
-                        <div className={`mt-1.5 text-xl font-bold tabular-nums ${color}`}>{value}</div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{sub}</div>
-                      </div>
-                    ))}
+                  {/* ===== Session details: one sheet instead of nine boxes ===== */}
+                  <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} p-5`}>
+                    <div className={SECTION_TITLE}>Session details</div>
+                    <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-3 xl:grid-cols-5">
+                      {[
+                        { label: "Total photos", value: reportPhotos.toLocaleString() },
+                        { label: "Completion rate", value: `${reportConversionRate}%`, tone: reportConversionRate >= 80 ? "bg-emerald-500" : reportConversionRate >= 50 ? "bg-amber-500" : "bg-red-500" },
+                        { label: "Avg sessions / event", value: reportAvgSessionsPerEvent },
+                        { label: "Avg photos / session", value: reportAvgPhotosPerSession },
+                        { label: "Peak hour", value: `${peakHour}:00` },
+                        { label: "Rental sessions", value: reportRentalSessions, sub: "no revenue" },
+                        { label: "Business sessions", value: reportBusinessSessions, sub: "with payment" },
+                        { label: "Offline sessions", value: reportOfflineCount, sub: "saved locally" },
+                        { label: "Avg duration", value: reportAvgDurationMin != null ? `${reportAvgDurationMin} min` : "—", sub: "per session" },
+                      ].map(({ label, value, sub, tone }) => (
+                        <div key={label} className="min-w-0">
+                          <dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt>
+                          <dd className="mt-1 flex items-center gap-2 text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                            {tone && <span className={`h-2 w-2 rounded-full ${tone}`} aria-hidden="true" />}
+                            {value}
+                          </dd>
+                          {sub && <dd className="text-xs text-slate-400 dark:text-slate-500">{sub}</dd>}
+                        </div>
+                      ))}
+                    </dl>
                   </div>
 
                   {/* Revenue detail row (non-zero values only) */}
                   {(reportTotalAdditionalPrints > 0 || reportTotalTaxCollected > 0 || reportTotalAdditionalFee > 0) && (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       {[
-                        { label: "Additional Prints Sold", value: reportTotalAdditionalPrints.toString(), sub: "extra prints" },
-                        { label: "Add-On Revenue", value: fmtAmt(reportTotalAdditionalFee, reportCurrency), sub: "from extra prints" },
-                        { label: "Tax Collected", value: fmtAmt(reportTotalTaxCollected, reportCurrency), sub: "total tax" },
+                        { label: "Additional prints sold", value: reportTotalAdditionalPrints.toString(), sub: "extra prints" },
+                        { label: "Add-on revenue", value: fmtAmt(reportTotalAdditionalFee, reportCurrency), sub: "from extra prints" },
+                        { label: "Tax collected", value: fmtAmt(reportTotalTaxCollected, reportCurrency), sub: "total tax" },
                       ].map(({ label, value, sub }) => (
                         <div key={label} className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
-                          <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">{label}</div>
-                          <div className="mt-1.5 text-xl font-bold tabular-nums text-blue-600">{value}</div>
-                          <div className="text-[11px] text-slate-400 mt-0.5">{sub}</div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
+                          <div className="mt-1.5 text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">{value}</div>
+                          <div className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{sub}</div>
                         </div>
                       ))}
                     </div>
@@ -10429,7 +10247,7 @@ This cannot be undone.`
                                     <span className="text-slate-500 tabular-nums">{count}×</span>
                                   </div>
                                   <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                                    <div className="h-full bg-violet-500 rounded-full" style={{ width: `${(count/maxVal)*100}%` }} />
+                                    <div className="h-full bg-blue-500 rounded-full" style={{ width: `${(count/maxVal)*100}%` }} />
                                   </div>
                                 </div>
                               );
@@ -10461,6 +10279,51 @@ This cannot be undone.`
                     </div>
                   )}
 
+                  {/* ===== Where guests stop: abandoned sessions by the last step reached ===== */}
+                  {(() => {
+                    const abandoned = reportSessions.filter((x) => x?.completed === false);
+                    const withStep = abandoned.filter((x) => x?.lastStep);
+                    const counts = {};
+                    withStep.forEach((x) => {
+                      const k = ["RETAKE", "PHOTO_RETAKE"].includes(x.lastStep) ? "PHOTO" : x.lastStep;
+                      counts[k] = (counts[k] || 0) + 1;
+                    });
+                    const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+                    const paidUnfinished = abandoned.filter((x) => x?.paidUnfinished).length;
+                    const max = rows.length ? rows[0][1] : 1;
+                    return (
+                      <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} p-5`}>
+                        <div className={SECTION_TITLE}>Where guests stop</div>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          {abandoned.length} of {reportSessions.length} sessions in this view were not finished.
+                          {abandoned.length > withStep.length && (abandoned.length - withStep.length === 1
+                            ? " 1 was recorded before this report existed, so its step is unknown."
+                            : ` ${abandoned.length - withStep.length} were recorded before this report existed, so their step is unknown.`)}
+                        </p>
+                        {paidUnfinished > 0 && (
+                          <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                            {paidUnfinished === 1 ? "1 guest" : `${paidUnfinished} guests`} paid but didn't finish their session. Check whether a refund or a free session is due.
+                          </p>
+                        )}
+                        {rows.length === 0 ? (
+                          <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">No unfinished sessions with a recorded step yet.</p>
+                        ) : (
+                          <ul className="mt-4 space-y-2.5">
+                            {rows.map(([step, n]) => (
+                              <li key={step} className="grid grid-cols-[140px,minmax(0,1fr),40px] items-center gap-3 text-sm">
+                                <span className="truncate text-slate-700 dark:text-slate-300">{GUEST_STEP_LABELS[step] || step}</span>
+                                <span className="h-2 rounded-full bg-slate-100 dark:bg-slate-800">
+                                  <span className="block h-2 rounded-full bg-blue-600" style={{ width: `${Math.max(4, (n / max) * 100)}%` }} />
+                                </span>
+                                <span className="text-right tabular-nums text-slate-700 dark:text-slate-300">{n}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* ===== 30-Day Trend — Sessions & Revenue LineChart ===== */}
                   <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-5`}>
                     <div className="flex items-center justify-between mb-4">
@@ -10472,8 +10335,8 @@ This cannot be undone.`
                     <div className="h-64">
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={reportDailyTrend} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                          <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#94a3b8" }} tickLine={false} axisLine={{ stroke: "#e2e8f0" }} interval={4} />
+                          <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.18)" />
+                          <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#94a3b8" }} tickLine={false} axisLine={false} interval={4} />
                           <YAxis yAxisId="sessions" tick={{ fontSize: 11, fill: "#94a3b8" }} tickLine={false} axisLine={false} />
                           <YAxis yAxisId="revenue" orientation="right" tick={{ fontSize: 11, fill: "#94a3b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => fmtAmt(v, reportCurrency)} />
                           <Tooltip
@@ -10481,8 +10344,8 @@ This cannot be undone.`
                             formatter={(value, name) => [name === "revenue" ? fmtAmt(value, reportCurrency) : value, name === "revenue" ? "Revenue" : "Sessions"]}
                           />
                           <Legend verticalAlign="top" height={30} iconType="circle" wrapperStyle={{ fontSize: 12, color: "#64748b" }} />
-                          <Line yAxisId="sessions" type="monotone" dataKey="sessions" stroke="#2563eb" strokeWidth={2.5} dot={false} activeDot={{ r: 5, fill: "#2563eb" }} name="Sessions" />
-                          <Line yAxisId="revenue" type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={2} dot={false} strokeDasharray="5 3" activeDot={{ r: 4, fill: "#10b981" }} name="Revenue" />
+                          <Line yAxisId="sessions" type="monotone" dataKey="sessions" stroke="#2563eb" strokeWidth={2} dot={false} activeDot={{ r: 4, fill: "#2563eb", strokeWidth: 0 }} name="Sessions" />
+                          <Line yAxisId="revenue" type="monotone" dataKey="revenue" stroke="#94a3b8" strokeWidth={1.5} dot={false} strokeDasharray="4 3" activeDot={{ r: 4, fill: "#94a3b8", strokeWidth: 0 }} name="Revenue" />
                         </LineChart>
                       </ResponsiveContainer>
                     </div>
@@ -10551,7 +10414,7 @@ This cannot be undone.`
                   {reportTemplateUsage.length > 0 && (
                     <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-5`}>
                       <div className="text-sm font-semibold text-slate-800 mb-1">Top Templates</div>
-                      <div className="text-xs text-slate-400 mb-4">Most-used templates across selected events</div>
+                      <div className="text-xs text-slate-400 mb-4">Most-used templates across selected events, all time (not limited by the date range)</div>
                       <div className="space-y-2.5">
                         {reportTemplateUsage.map(([name, count], i) => (
                           <div key={name} className="flex items-center gap-3">
@@ -10588,17 +10451,17 @@ This cannot be undone.`
                         <table className="w-full text-sm">
                           <thead>
                             <tr className="bg-slate-50/80">
-                              <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Event</th>
-                              <th className="text-right px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Mode</th>
-                              <th className="text-right px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Sessions</th>
-                              <th className="text-right px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Completed</th>
-                              <th className="text-right px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Photos</th>
-                              <th className="text-right px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Revenue</th>
-                              <th className="text-right px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Tax</th>
-                              <th className="text-right px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Extra Prints</th>
-                              <th className="text-right px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Rate</th>
-                              <th className="text-right px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Avg Photos</th>
-                              <th className="text-right px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Avg Duration</th>
+                              <th className="text-left px-5 py-3 text-[11px] font-semibold text-slate-500">Event</th>
+                              <th className="text-right px-4 py-3 text-[11px] font-semibold text-slate-500">Mode</th>
+                              <th className="text-right px-4 py-3 text-[11px] font-semibold text-slate-500">Sessions</th>
+                              <th className="text-right px-4 py-3 text-[11px] font-semibold text-slate-500">Completed</th>
+                              <th className="text-right px-4 py-3 text-[11px] font-semibold text-slate-500">Photos</th>
+                              <th className="text-right px-4 py-3 text-[11px] font-semibold text-slate-500">Revenue</th>
+                              <th className="text-right px-4 py-3 text-[11px] font-semibold text-slate-500">Tax</th>
+                              <th className="text-right px-4 py-3 text-[11px] font-semibold text-slate-500">Extra Prints</th>
+                              <th className="text-right px-4 py-3 text-[11px] font-semibold text-slate-500">Rate</th>
+                              <th className="text-right px-4 py-3 text-[11px] font-semibold text-slate-500">Avg Photos</th>
+                              <th className="text-right px-5 py-3 text-[11px] font-semibold text-slate-500">Avg Duration</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -10670,36 +10533,26 @@ This cannot be undone.`
                   {/* Same blue hero as the other top-level sections. The actions
                       stay in the header so Save is reachable from any tab. */}
                   <PageHero
-                    eyebrow="Configuration"
                     title="Booth Settings"
                     description="Camera, printing, storage and system setup for this booth."
-                    wave={<WavePattern />}
                   >
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={resetSettingsToDefault}
-                        className="rounded-lg border border-white/25 bg-white/10 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/20"
-                      >
-                        Reset defaults
-                      </button>
-                      <button
-                        type="button"
-                        onClick={saveSettings}
-                        className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-blue-700 shadow-md transition hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]"
-                      >
-                        Save settings
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={saveSettings}
+                      className={BTN_PRIMARY}
+                    >
+                      Save settings
+                    </button>
                   </PageHero>
 
                   {/* ================= Quick status ================= */}
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
                     <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
-                      <div className={EYEBROW}>
+                      <div className={SECTION_TITLE}>
                         Camera
                       </div>
-                      <div className={`mt-2 text-lg font-semibold ${cameraOnline ? "text-emerald-600" : "text-amber-600"}`}>
+                      <div className="mt-2 flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                        <span className={`h-2 w-2 rounded-full ${cameraOnline ? "bg-emerald-500" : "bg-amber-500"}`} aria-hidden="true" />
                         {cameraOnline ? "Ready" : "Needs attention"}
                       </div>
                       <div className="mt-1 text-xs text-gray-500">
@@ -10708,10 +10561,11 @@ This cannot be undone.`
                     </div>
 
                     <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
-                      <div className={EYEBROW}>
+                      <div className={SECTION_TITLE}>
                         Printer
                       </div>
-                      <div className={`mt-2 text-lg font-semibold ${printerOnline ? "text-emerald-600" : "text-amber-600"}`}>
+                      <div className="mt-2 flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                        <span className={`h-2 w-2 rounded-full ${printerOnline ? "bg-emerald-500" : "bg-amber-500"}`} aria-hidden="true" />
                         {printerOnline ? "Ready" : "Needs attention"}
                       </div>
                       <div className="mt-1 text-xs text-gray-500">
@@ -10720,10 +10574,11 @@ This cannot be undone.`
                     </div>
 
                     <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
-                      <div className={EYEBROW}>
+                      <div className={SECTION_TITLE}>
                         Storage
                       </div>
-                      <div className="mt-2 text-lg font-semibold text-gray-900">
+                      <div className="mt-2 flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                        <span className={`h-2 w-2 rounded-full ${getEffectiveStoragePath() ? "bg-emerald-500" : "bg-amber-500"}`} aria-hidden="true" />
                         {getEffectiveStoragePath() ? "Configured" : "Missing"}
                       </div>
                       <div className="mt-1 text-xs text-gray-500">
@@ -10732,7 +10587,7 @@ This cannot be undone.`
                     </div>
 
                     <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
-                      <div className={EYEBROW}>
+                      <div className={SECTION_TITLE}>
                         Updates
                       </div>
                       <div className="mt-2 text-lg font-semibold text-gray-900">
@@ -10752,7 +10607,7 @@ This cannot be undone.`
 
                   {/* ================= Settings Tabs ================= */}
                   <div className="overflow-x-auto">
-                    <div className="flex border-b border-slate-200 min-w-max">
+                    <div className="flex min-w-max border-b border-slate-200 dark:border-slate-800">
                       {[
                         { id: "camera", label: "Camera" },
                         { id: "printing", label: "Printing" },
@@ -10765,11 +10620,7 @@ This cannot be undone.`
                           key={tab.id}
                           type="button"
                           onClick={() => setActiveSettingsTab(tab.id)}
-                          className={`relative px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${
-                            activeSettingsTab === tab.id
-                              ? "text-blue-600 border-blue-600"
-                              : "text-gray-500 border-transparent hover:text-gray-900 hover:border-gray-300"
-                          }`}
+                          className={tabClass(activeSettingsTab === tab.id)}
                         >
                           {tab.label}
                         </button>
@@ -12016,6 +11867,34 @@ This cannot be undone.`
                         <div className="xl:col-span-3">
                           {renderSystemHealth()}
                         </div>
+
+                        {/* Rare and destructive, so it lives last and asks first. */}
+                        <div className={`xl:col-span-3 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between`}>
+                          <div>
+                            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Reset booth settings</div>
+                            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                              {confirmResetSettings
+                                ? "This clears the storage folder, booth name and location, and returns camera, printing and system options to their defaults. It saves straight away."
+                                : "Return camera, printing, storage and system options to their defaults. Events, templates and sessions are not touched."}
+                            </div>
+                          </div>
+                          {confirmResetSettings ? (
+                            <div className="flex flex-shrink-0 items-center gap-2">
+                              <button type="button" onClick={() => setConfirmResetSettings(false)} className={BTN_GHOST}>Cancel</button>
+                              <button
+                                type="button"
+                                onClick={async () => { setConfirmResetSettings(false); await resetSettingsToDefault(); }}
+                                className={`inline-flex items-center justify-center rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-700 ${FOCUS_VISIBLE}`}
+                              >
+                                Reset and save
+                              </button>
+                            </div>
+                          ) : (
+                            <button type="button" onClick={() => setConfirmResetSettings(true)} className={`${BTN_GHOST} flex-shrink-0 text-red-600 dark:text-red-400`}>
+                              Reset defaults…
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -12025,10 +11904,8 @@ This cannot be undone.`
               {activeMain === "helpcenter" && (
                 <div className="space-y-6">
                   <PageHero
-                    eyebrow="Help"
                     title="Help Center"
                     description="Setup walkthroughs, fixes for the problems that stop a booth, and what to check before an event."
-                    wave={<WavePattern />}
                   />
 
                   {/* Step-by-step Setup Guide — collapsible */}
@@ -12108,7 +11985,7 @@ This cannot be undone.`
                             "Upload your logo or set a booth name and tagline.",
                             "Add a background image, video, or select 'Live Camera' for a mirror effect.",
                             "Customize colors, fonts, and button styles to match your brand.",
-                            "Check the Live Preview at the bottom to see how it looks.",
+                            "Check the Live Preview beside the settings to see how it looks.",
                           ],
                           action: currentEvent ? () => { setActiveMain("dashboard"); setActiveSub("branding"); } : null,
                         },
@@ -12208,8 +12085,8 @@ This cannot be undone.`
                           desc: "Drag, resize, rotate, and align photo slots on the print canvas to create custom layouts.",
                           action: openTemplateEditorGuide,
                           actionLabel: "Open editor",
-                          color: "text-violet-600",
-                          bg: "bg-violet-50",
+                          color: "text-blue-600",
+                          bg: "bg-blue-50",
                         },
                         {
                           icon: "M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z",
@@ -12224,8 +12101,8 @@ This cannot be undone.`
                         <div key={title} className={`${smallCardClass} flex flex-col justify-between`}>
                           <div>
                             <div className="flex items-center gap-2.5 mb-2">
-                              <div className={`w-8 h-8 rounded-lg ${bg} flex items-center justify-center`}>
-                                <svg className={`w-4 h-4 ${color}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                                <svg className="w-4 h-4 text-slate-600 dark:text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={icon} />
                                 </svg>
                               </div>
@@ -12234,7 +12111,7 @@ This cannot be undone.`
                             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{desc}</p>
                           </div>
                           <button
-                            className={`mt-3 inline-flex items-center gap-1 text-xs font-semibold ${color} hover:underline`}
+                            className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline underline-offset-2"
                             onClick={action}
                           >
                             {actionLabel} <span aria-hidden="true">&rarr;</span>
@@ -12372,9 +12249,9 @@ This cannot be undone.`
                             </svg>
                           </summary>
                           <div className="mt-2.5 border-t border-slate-100 dark:border-slate-700 pt-2.5">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">Usually</p>
+                            <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">Usually</p>
                             <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{cause}</p>
-                            <p className="mt-2.5 text-xs font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400">Fix</p>
+                            <p className="mt-2.5 text-xs font-semibold text-blue-600 dark:text-blue-400">Fix</p>
                             <p className="mt-0.5 text-sm text-slate-700 dark:text-slate-300">{fix}</p>
                           </div>
                         </details>
@@ -12404,7 +12281,7 @@ This cannot be undone.`
                         ]],
                       ].map(([heading, items]) => (
                         <div key={heading} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 p-4">
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">{heading}</div>
+                          <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">{heading}</div>
                           <ul className="mt-2.5 space-y-2">
                             {items.map((item) => (
                               <li key={item} className="flex items-start gap-2">
@@ -12450,7 +12327,7 @@ This cannot be undone.`
                     <button
                       type="button"
                       onClick={() => window.system?.openExternal?.("mailto:support@studiophotuna.com")}
-                      className="flex-shrink-0 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-md shadow-blue-200 dark:shadow-none transition hover:-translate-y-0.5 hover:bg-blue-700 active:translate-y-0"
+                      className="flex-shrink-0 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
                     >
                       Contact support
                     </button>
@@ -12493,404 +12370,36 @@ This cannot be undone.`
 
               {/* EVENTS */}
               {activeMain === "events" && (
-                <div className="space-y-5">
-
-                  <PageHero
-                    eyebrow="Events"
-                    title="Event Library"
-                    description={`${events.length} event${events.length !== 1 ? "s" : ""} · create one, then configure it from the dashboard.`}
-                    wave={<WavePattern />}
-                  />
-
-                  {/* Create event — compact card */}
-                  <div id="create-event-section" className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-5`}>
-                    <div className="flex items-start justify-between gap-4 mb-4">
-                      <div>
-                        <h4 className="text-sm font-semibold text-gray-900">Create new event</h4>
-                        <p className="text-xs text-gray-400 mt-0.5">Name your event, then configure it from the dashboard.</p>
-                      </div>
-                      <span className="flex-shrink-0 text-[11px] font-medium text-blue-600 bg-blue-50 border border-blue-100 rounded-full px-2.5 py-1">Quick setup</span>
-                    </div>
-
-                    <form onSubmit={createEvent} className="space-y-3">
-                      <div className="flex gap-2">
-                        <input
-                          id="create-event-input"
-                          value={newEventName}
-                          onChange={(e) => setNewEventName(e.target.value)}
-                          placeholder="e.g. Maria & John Wedding Booth"
-                          className={`flex-1 ${SURFACE_BG} ${SURFACE_BORDER} ${INPUT_RADIUS} ${FOCUS_RING_INDIGO} px-3 py-2.5 text-sm outline-none`}
-                        />
-                        <button
-                          type="submit"
-                          disabled={!ready || !newEventName.trim()}
-                          className="flex-shrink-0 inline-flex items-center justify-center rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-200 transition hover:-translate-y-0.5 hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          Create
-                        </button>
-                      </div>
-
-                      {/* Quick name chips */}
-                      <div className="flex flex-wrap gap-1.5">
-                        <span className="text-[11px] text-gray-400 self-center mr-1">Quick fill:</span>
-                        {["Birthday Booth", "Wedding Booth", "Corporate Booth", "Debut Booth", "School Event"].map((name) => (
-                          <button
-                            key={name}
-                            type="button"
-                            onClick={() => setNewEventName(name)}
-                            className="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-[11px] font-medium text-gray-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 transition-all"
-                          >
-                            {name}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Notes field */}
-                      <div>
-                        <input
-                          value={newEventNotes}
-                          onChange={(e) => setNewEventNotes(e.target.value)}
-                          placeholder="Notes (optional)"
-                          className={`w-full ${SURFACE_BG} ${SURFACE_BORDER} ${INPUT_RADIUS} px-3 py-2 text-xs outline-none text-gray-600 placeholder-gray-400`}
-                        />
-                      </div>
-
-                      {/* Copy design from an existing event */}
-                      {events.length > 0 && (
-                        <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-gray-700">
-                                Copy templates &amp; frames
-                              </div>
-                              <p className="mt-0.5 text-[10px] text-gray-400">
-                                Reuse the applied templates, frames and tones from another event.
-                                Branding and settings always start fresh.
-                              </p>
-                            </div>
-
-                            {/* Toggle */}
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={copyDesignEnabled}
-                              onClick={() => {
-                                const next = !copyDesignEnabled;
-                                setCopyDesignEnabled(next);
-                                // Default to the most recent event so the toggle
-                                // alone is enough for the common case.
-                                setCopyDesignFromEventId(next ? String(events[0]?.id ?? "") : "");
-                              }}
-                              className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${copyDesignEnabled ? "bg-blue-600" : "bg-slate-300"
-                                }`}
-                            >
-                              <span
-                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${copyDesignEnabled ? "translate-x-[1.15rem]" : "translate-x-[0.15rem]"
-                                  }`}
-                              />
-                            </button>
-                          </div>
-
-                          {copyDesignEnabled && (
-                            <div className="mt-3 flex flex-wrap gap-1.5">
-                              {events.map((ev) => {
-                                const tplCount = ev.appliedTemplates?.length ?? 0;
-                                const frmCount = ev.appliedFrames?.length ?? 0;
-                                const selected = String(copyDesignFromEventId) === String(ev.id);
-                                return (
-                                  <button
-                                    key={ev.id}
-                                    type="button"
-                                    onClick={() => setCopyDesignFromEventId(String(ev.id))}
-                                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all ${selected
-                                      ? "border-blue-300 bg-blue-50 text-blue-700"
-                                      : "border-gray-200 bg-white text-gray-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                                      }`}
-                                  >
-                                    {ev.name || "Untitled event"}
-                                    <span className={selected ? "text-blue-400" : "text-gray-400"}>
-                                      {" "}· {tplCount}T / {frmCount}F
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </form>
-                  </div>
-
-                  {/* Event library */}
-                  <div id="event-library">
-                    <div className="flex items-center justify-between mb-3">
-                      <h4 className="text-sm font-semibold text-gray-700">Event library</h4>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] text-gray-400">{events.length} event{events.length !== 1 ? "s" : ""}</span>
-                        <button
-                          title="Reload events"
-                          onClick={async () => {
-                            if (!identity?.userId) return;
-                            try {
-                              const evs = await native?.getEvents?.({ userId: identity.userId });
-                              if (Array.isArray(evs) && evs.length > 0) setEvents(evs);
-                            } catch { /* silent */ }
-                          }}
-                          className="rounded-full p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition"
-                        >
-                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                          </svg>
-                        </button>
-                      </div>
-                    </div>
-
-                    {!hydrated && events.length === 0 ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        {Array.from({ length: 6 }).map((_, index) => (
-                          <div key={`event-skeleton-${index}`} className="animate-pulse bg-slate-100 rounded-lg h-20 w-full" />
-                        ))}
-                      </div>
-                    ) : events.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 p-12 text-center">
-                        <div className="w-12 h-12 rounded-xl bg-gray-100 flex items-center justify-center mx-auto mb-3">
-                          <svg className="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                          </svg>
-                        </div>
-                        <div className="text-sm font-medium text-gray-600">No events yet. Create your first event to get started.</div>
-                        <p className="mt-1 text-xs text-gray-400">Use the create event form above to add your first event workspace.</p>
-                        <button
-                          type="button"
-                          onClick={() => document.getElementById("create-event-input")?.focus()}
-                          className="mt-4 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 active:scale-[0.98]"
-                        >
-                          Create event
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        {events.map((ev) => {
-                          const isActive = currentEvent?.id === ev.id;
-                          const sessionPrice = isActive
-                            ? pricePerSession
-                            : (ev.settings?.business?.pricing?.pricePerSession ?? ev.settings?.price ?? 0);
-                          const evCardCurrency = isActive
-                            ? currency
-                            : (ev.settings?.business?.pricing?.currency ?? "PHP");
-                          const cardShots = isActive
-                            ? numberOfShots
-                            : (ev.settings?.numberOfShots ?? "—");
-                          const totalSessions = ev.sessions?.length ?? 0;
-                          const todaySessions = completedSessionsToday(ev);
-
-                          return (
-                            <div
-                              key={ev.id}
-                              className={`flex flex-col rounded-xl border bg-white p-4 shadow-sm transition-all ${isActive ? "border-blue-300 ring-2 ring-blue-100 shadow-[0_8px_30px_rgba(37,99,235,0.10)]" : "border-slate-200 hover:border-slate-300 hover:shadow-md"
-                                }`}
-                            >
-                              {/* Card header */}
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    {isActive && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 flex-shrink-0" />}
-                                    <div className="truncate text-sm font-semibold text-gray-900">
-                                      {ev.name || "Untitled event"}
-                                    </div>
-                                  </div>
-                                  <div className="mt-0.5 text-[11px] text-gray-400">
-                                    {ev.created || "—"}
-                                  </div>
-                                </div>
-                                <span className="flex-shrink-0 rounded-full bg-gray-50 border border-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-500">
-                                  {(isActive ? appMode : ev.settings?.appMode) ?? DEFAULT_APP_MODE}
-                                </span>
-                              </div>
-
-                              {/* Stats strip */}
-                              <div className="mt-3 grid grid-cols-4 gap-1.5">
-                                {[
-                                  { label: "Price", value: fmtAmt(sessionPrice, evCardCurrency) },
-                                  { label: "Shots", value: cardShots },
-                                  { label: "Today", value: todaySessions },
-                                  { label: "Total", value: totalSessions },
-                                ].map(({ label, value }) => (
-                                  <div key={label} className="rounded-lg bg-gray-50 px-2 py-2 text-center">
-                                    <div className="text-[10px] text-gray-400">{label}</div>
-                                    <div className="text-xs font-bold text-gray-800 mt-0.5 tabular-nums truncate">{value}</div>
-                                  </div>
-                                ))}
-                              </div>
-
-                              {/* Asset tags */}
-                              <div className="mt-2.5 flex flex-wrap gap-1">
-                                {[
-                                  { count: ev.appliedTemplates?.length ?? 0, label: "template" },
-                                  { count: ev.appliedFrames?.length ?? 0, label: "frame" },
-                                  { count: ev.appliedTones?.length ?? 0, label: "tone" },
-                                ].map(({ count, label }) =>
-                                  count > 0 ? (
-                                    <span key={label} className="rounded-full bg-blue-50 border border-blue-100 px-2 py-0.5 text-[10px] font-medium text-blue-600">
-                                      {count} {label}{count !== 1 ? "s" : ""}
-                                    </span>
-                                  ) : null
-                                )}
-                                {totalSessions > 0 && (
-                                  <span className="rounded-full bg-emerald-50 border border-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-600">
-                                    {fmtAmt(totalSessions * sessionPrice, evCardCurrency)} gross
-                                  </span>
-                                )}
-                              </div>
-
-                              {/* Actions */}
-                              <div className="mt-4 flex items-center gap-2">
-                                <button
-                                  onClick={() => {
-                                    setCurrentEvent(JSON.parse(JSON.stringify(ev)));
-                                    setActiveMain("dashboard");
-                                    setActiveSub("branding");
-                                  }}
-                                  data-tour="open-editor"
-                                  className="flex-1 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-[0.98]"
-                                >
-                                  Open editor
-                                </button>
-
-                                {/* QR Gallery button — requires gallery subscription */}
-                                {/* Gallery Branding button — opens gallery admin with auto-login */}
-                                <button
-                                  title={galleryAddonEnabled ? "Customize gallery branding for this event" : "Gallery subscription required"}
-                                  disabled={!galleryAddonEnabled}
-                                  onClick={async () => {
-                                    if (!galleryAddonEnabled) return;
-                                    try {
-                                      const { data: sessionData } = await supabase.auth.getSession();
-                                      const session = sessionData?.session;
-                                      if (!session?.access_token) {
-                                        showToast?.("Please sign in to open Gallery Branding");
-                                        return;
-                                      }
-                                      // Look up the existing event-level gallery slug
-                                      const { data: galleryRow } = await supabase
-                                        .from("galleries")
-                                        .select("slug")
-                                        .eq("event_id", ev.id)
-                                        .is("session_id", null)
-                                        .maybeSingle();
-                                      const base = "https://gallery.studiophotuna.com/admin";
-                                      const path = galleryRow?.slug
-                                        ? `${base}/gallery/${galleryRow.slug}`
-                                        : `${base}/event/${ev.id}`;
-                                      // Append auth tokens in the hash so the gallery site auto-logs in
-                                      const hash = `access_token=${session.access_token}&refresh_token=${session.refresh_token}&token_type=bearer&expires_in=${session.expires_in ?? 3600}`;
-                                      window.system?.openExternal?.(`${path}#${hash}`);
-                                    } catch (err) {
-                                      showToast?.(err?.message || "Could not open gallery branding");
-                                    }
-                                  }}
-                                  className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition active:scale-[0.98] ${
-                                    galleryAddonEnabled
-                                      ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                                      : "border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed"
-                                  }`}
-                                >
-                                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
-                                  </svg>
-                                </button>
-
-                                <button
-                                  title={galleryAddonEnabled ? "View QR gallery for this event" : "Gallery subscription required"}
-                                  disabled={!galleryAddonEnabled}
-                                  onClick={async () => {
-                                    if (!galleryAddonEnabled) return;
-                                    setGalleryQrModal({ ev, loading: true, eventQr: null, error: null });
-                                    try {
-                                      const tier = gating?.galleryTier || (gating?.galleryAddon ? 'plus' : 'free');
-                                      const res = await licensingApi.getEventGallerySessions(ev.id);
-                                      const eventQrEntry = (res?.sessions ?? []).find(s => !s.sessionId) || null;
-                                      if (eventQrEntry) {
-                                        setGalleryQrModal({ ev, loading: false, eventQr: eventQrEntry, error: null });
-                                      } else {
-                                        const createRes = await licensingApi.createEventGalleryQr(ev.id, tier);
-                                        if (createRes?.ok) {
-                                          setGalleryQrModal({ ev, loading: false, eventQr: { slug: createRes.slug, qrUrl: createRes.qrUrl, expiresAt: createRes.expiresAt }, error: null });
-                                        } else {
-                                          setGalleryQrModal({ ev, loading: false, eventQr: null, error: createRes?.error || "Failed to create gallery" });
-                                        }
-                                      }
-                                    } catch (err) {
-                                      setGalleryQrModal({ ev, loading: false, eventQr: null, error: err?.message || "Failed to load gallery" });
-                                    }
-                                  }}
-                                  className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition active:scale-[0.98] ${
-                                    galleryAddonEnabled
-                                      ? "border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100"
-                                      : "border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed"
-                                  }`}
-                                >
-                                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
-                                  </svg>
-                                </button>
-
-                                <button
-                                  onClick={async () => {
-                                    try {
-                                      const evCopy = JSON.parse(JSON.stringify(ev));
-
-                                      const hasTemplates = Array.isArray(evCopy.appliedTemplates) && evCopy.appliedTemplates.length > 0;
-                                      if (!hasTemplates) {
-                                        showToast?.("This event has no templates. Create and apply at least one template first.");
-                                        setCurrentEvent(evCopy);
-                                        setActiveMain("dashboard");
-                                        setActiveSub("templates");
-                                        return;
-                                      }
-
-                                      const mergedEvent = {
-                                        ...evCopy,
-                                        settings: { ...(evCopy.settings || {}), ...settingsToSave },
-                                      };
-                                      const updatedEvents = events.map((item) =>
-                                        item.id === mergedEvent.id ? mergedEvent : item
-                                      );
-                                      setCurrentEvent(mergedEvent);
-                                      setEvents(updatedEvents);
-                                      await native?.setEvents?.(updatedEvents, ctx);
-                                      await native?.setCurrentEventId?.(mergedEvent.id);
-                                      if (typeof onStartPhotobooth === "function") {
-                                        onStartPhotobooth(mergedEvent);
-                                      } else {
-                                        setActiveMain("dashboard");
-                                      }
-                                    } catch (e) {
-                                      console.error("Start Photo booth failed:", e);
-                                    }
-                                  }}
-                                  className="flex-1 inline-flex items-center justify-center rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-200 transition hover:-translate-y-0.5 hover:bg-blue-700 active:scale-[0.98]"
-                                >
-                                  Start booth
-                                </button>
-
-                                <button
-                                  onClick={() => setDeleteTarget({ type: "event", id: ev.id, name: ev.name })}
-                                  className="rounded-full border border-slate-200 p-2 text-slate-400 hover:text-red-500 hover:border-red-200 hover:bg-red-50 transition-all"
-                                  title="Delete event"
-                                >
-                                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                  </svg>
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <EventsWorkspace
+                  events={events}
+                  ready={ready}
+                  wide={wideWindow}
+                  currentEventId={currentEvent?.id ?? null}
+                  describe={describeEvent}
+                  fmtAmt={fmtAmt}
+                  galleryEnabled={galleryAddonEnabled}
+                  createForm={{
+                    name: newEventName, setName: setNewEventName,
+                    notes: newEventNotes, setNotes: setNewEventNotes,
+                    date: newEventDate, setDate: setNewEventDate,
+                    copyEnabled: copyDesignEnabled, copyFromId: copyDesignFromEventId,
+                    setCopyFrom: (id) => { setCopyDesignEnabled(!!id); setCopyDesignFromEventId(id || ""); },
+                  }}
+                  onCreate={createEvent}
+                  forceCreateOpen={runTour}
+                  createSignal={newEventSignal}
+                  onOpen={(ev) => {
+                    setCurrentEvent(JSON.parse(JSON.stringify(ev)));
+                    setActiveMain("dashboard");
+                    setActiveSub("branding");
+                  }}
+                  onStart={startBoothForEvent}
+                  onDelete={(ev) => setDeleteTarget({ type: "event", id: ev.id, name: ev.name })}
+                  onGalleryBranding={openGalleryBranding}
+                  onGalleryQr={openGalleryQr}
+                  onReload={reloadEvents}
+                  onSetDate={setEventDate}
+                />
               )}
 
               {/* ===== DASHBOARD CONTENT AREA ===== */}
@@ -12898,7 +12407,10 @@ This cannot be undone.`
                 <div>
                   {/* ==== APPEARANCE (unchanged behavior, only visual polish) ==== */}
                   {activeMain === "dashboard" && currentEvent && activeSub === "branding" && (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-1">
+                    // Settings on the left, the preview pinned beside them so every
+                    // change is visible without scrolling back down.
+                    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr),minmax(340px,420px)] gap-5 mt-1 items-start">
+                    <div className="grid grid-cols-1 2xl:grid-cols-2 gap-x-4 content-start">
 
                       {/* Logo */}
                       <div className={cardClass}>
@@ -12999,7 +12511,7 @@ This cannot be undone.`
                               step={5}
                               value={logoSize}
                               onChange={(e) => setLogoSize(Number(e.target.value))}
-                              className="w-full accent-indigo-600"
+                              className="w-full accent-blue-600"
                             />
                             <div className="flex justify-between text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
                               <span>40%</span><span>100%</span><span>200%</span>
@@ -13271,11 +12783,13 @@ This cannot be undone.`
                         </div>
                       </div>
 
+                    </div>
+
                       {/* Live Preview */}
-                      <div className={cardClass}>
-                        <CardHeading title="Live Preview" description="How the welcome screen looks with the settings above." />
+                      <div className={`${cardClass} xl:sticky xl:top-4`}>
+                        <CardHeading title="Live Preview" description="The welcome screen with these settings. Updates as you edit." />
                         <div
-                          className="relative mt-3 h-[260px] rounded-md overflow-hidden border flex flex-col items-center justify-center text-center"
+                          className="relative mt-3 aspect-video w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center text-center"
                           style={{
                             backgroundColor: bgColor,
                             '--btn-bg': buttonBgColor,
@@ -13419,7 +12933,7 @@ This cannot be undone.`
                               setTemplatePrintMode("single"); // default
                               setIsTemplateModalOpen(true);
                             }}
-                            className={BTN_PRIMARY}
+                            className={BTN_SECONDARY}
                           >
                             New Template
                           </button>
@@ -13526,7 +13040,7 @@ This cannot be undone.`
                                       : <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400">Single</span>
                                   )}
                                   {(tpl.previewMeta?.layout === "2x6" || tpl.previewMeta?.layout === "6x2") && (
-                                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600">Strip</span>
+                                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600">Strip</span>
                                   )}
                                 </div>
                               </div>
@@ -13584,14 +13098,19 @@ This cannot be undone.`
                                   Edit
                                 </button>
 
-                                <button
-                                  onClick={() =>
-                                    setDeleteTarget({ type: "template", id: tpl.id, name: tpl.name })
-                                  }
-                                  className="inline-flex items-center justify-center rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
-                                >
-                                  Delete
-                                </button>
+                                {/* Delete is rare and destructive: one step away, in the card's menu. */}
+                                <Menu as="div" className="relative">
+                                  <MenuButton className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 ${FOCUS_VISIBLE}`} aria-label={`More actions for ${tpl.name}`} title="More actions">
+                                    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+                                  </MenuButton>
+                                  <MenuItems className={`absolute left-0 top-full mt-1 ${MENU_PANEL}`}>
+                                    <MenuItem>
+                                      <button type="button" className={`${MENU_ITEM} !text-red-600 dark:!text-red-400`} onClick={() => setDeleteTarget({ type: "template", id: tpl.id, name: tpl.name })}>
+                                        Delete template…
+                                      </button>
+                                    </MenuItem>
+                                  </MenuItems>
+                                </Menu>
 
                                 <label className="ml-auto text-xs inline-flex items-center gap-2 text-gray-700 dark:text-slate-300">
                                   <input
@@ -13726,7 +13245,7 @@ This cannot be undone.`
                               setCreateFrameName("");
                               setCreateDraft({ file: null, dataUrl: null, w: 0, h: 0, layout: "4x6", error: "" });
                             }}
-                            className={BTN_PRIMARY}
+                            className={BTN_SECONDARY}
                           >
                             Upload Frame
                           </button>
@@ -14047,7 +13566,7 @@ This cannot be undone.`
                           >
                             Create tone
                           </button>
-                          <button type="button" className={BTN_PRIMARY} onClick={() => lutFileInputRef.current?.click()}>
+                          <button type="button" className={BTN_SECONDARY} onClick={() => lutFileInputRef.current?.click()}>
                             Import LUT
                           </button>
                           <input
@@ -14112,7 +13631,7 @@ This cannot be undone.`
                               onClick={toggleTone}
                               className={`relative w-full rounded-xl overflow-hidden border-2 text-left transition-all active:scale-[0.97] ${
                                 applied
-                                  ? "border-indigo-500 shadow-md shadow-indigo-100"
+                                  ? "border-blue-500"
                                   : "border-slate-200 dark:border-slate-700 hover:border-slate-300"
                               }`}
                             >
@@ -14130,7 +13649,7 @@ This cannot be undone.`
                               <div className="px-3 py-2 bg-white dark:bg-slate-900 flex items-center justify-between gap-2">
                                 <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{tone.name}</span>
                                 {applied && (
-                                  <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                  <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
                                     <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                                     </svg>
@@ -14141,7 +13660,7 @@ This cannot be undone.`
                             </button>
                             {isCustomTone && (
                               <>
-                                <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                                <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white">
                                   {tone.kind === "lut" ? "LUT" : "Custom"}
                                 </span>
                                 <div className="absolute right-2 top-2 flex gap-1">
@@ -14276,7 +13795,7 @@ This cannot be undone.`
                         <CardHeading title="Background Colors" description="Palettes you can attach to a frame on the Frames tab." />
                         <button
                           onClick={() => setIsNewBgColorOpen(true)}
-                          className={BTN_PRIMARY}
+                          className={BTN_SECONDARY}
                         >
                           Add Color
                         </button>
@@ -14343,22 +13862,27 @@ This cannot be undone.`
                                 </label>
                               </div>
 
-                              {/* Delete color — hidden for built-in presets */}
-                              <div className="flex items-center mt-2">
-                                <button
-                                  onClick={() =>
-                                    setDeleteTarget({
-                                      type: "bgColor",
-                                      id: p.id,
-                                      name: paletteName(p),
-                                    })
-                                  }
-                                  disabled={p.id?.startsWith("preset-")}
-                                  className="inline-flex items-center justify-center rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
-                                >
-                                  Delete
-                                </button>
-                              </div>
+                              {/* Delete colour — in a menu, and not offered for built-in presets */}
+                              {!p.id?.startsWith("preset-") && (
+                                <div className="mt-2 flex justify-end">
+                                  <Menu as="div" className="relative">
+                                    <MenuButton className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 ${FOCUS_VISIBLE}`} aria-label={`More actions for ${paletteName(p)}`} title="More actions">
+                                      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+                                    </MenuButton>
+                                    <MenuItems className={`absolute right-0 top-full mt-1 ${MENU_PANEL}`}>
+                                      <MenuItem>
+                                        <button
+                                          type="button"
+                                          className={`${MENU_ITEM} !text-red-600 dark:!text-red-400`}
+                                          onClick={() => setDeleteTarget({ type: "bgColor", id: p.id, name: paletteName(p) })}
+                                        >
+                                          Delete colour…
+                                        </button>
+                                      </MenuItem>
+                                    </MenuItems>
+                                  </Menu>
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -14439,7 +13963,85 @@ This cannot be undone.`
 
                   {/* SETTINGS & ANALYTICS (unchanged behavior; minor visual polish) */}
                   {activeMain === "dashboard" && currentEvent && activeSub === "controls" && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    // Most-used first. Two columns that flow like a masonry so a
+                    // short card never sits beside a tall one with empty space.
+                    <div className="md:columns-2 md:gap-4 [&>*]:break-inside-avoid [&>*]:mt-0 [&>*]:mb-4">
+                      {/* Session basics */}
+                      <div className={cardClass}>
+                        <CardHeading title="Session Settings" description="How a single guest session runs." />
+                        <div className="mt-2">
+                          <SettingRow label="Countdown" description="Seconds counted down before each shot.">
+                            <SettingStepper label="Countdown" value={countdown} onChange={setCountdown} min={1} max={30} suffix="sec" />
+                          </SettingRow>
+
+                          <SettingRow label="Shots per session" description="How many photos each guest session captures.">
+                            <SettingStepper label="Shots per session" value={numberOfShots} onChange={setNumberOfShots} min={1} max={12} />
+                          </SettingRow>
+
+                          {/* Retake limit lived under Pricing, which is not what it
+                              is — it governs the session, so it sits with it. */}
+                          <SettingRow label="Retake limit" description="How many times a guest may reshoot. 0 means no retakes.">
+                            <SettingStepper label="Retake limit" value={retakeLimit} onChange={setRetakeLimit} min={0} max={10} />
+                          </SettingRow>
+
+                          <SettingRow label="Enable custom screen timers" description="Override how long each booth screen stays up.">
+                            <SettingToggle label="Enable custom screen timers" checked={timersEnabled} onChange={setTimersEnabled} />
+                          </SettingRow>
+                        </div>
+                          <div className="mt-3">
+                          <div className="mt-2 flex items-center gap-2">
+                            <button
+                              onClick={() => {
+                                setScreenTimers({ ...screenTimers });
+                                setTimersEnabled(true);
+                                showToast("Using current timers for this event");
+                              }}
+                              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:bg-slate-800 active:scale-[0.98]"
+                            >
+                              Use timers
+                            </button>
+                            <button
+                              onClick={() => {
+                                setScreenTimers({ ...DEFAULT_SCREEN_TIMERS });
+                                setTimersEnabled(true);
+                                showToast("Reset to default timers");
+                              }}
+                              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:bg-slate-800 active:scale-[0.98]"
+                            >
+                              Reset
+                            </button>
+                          </div>
+                        </div>
+                        <div className="mt-2">
+                          {Object.keys(screenTimers).map((k) => {
+                            const meta = SCREEN_TIMER_LABELS[k] ?? { label: k, hint: "" };
+                            return (
+                              <SettingRow
+                                key={k}
+                                label={meta.label}
+                                description={meta.hint}
+                                disabled={!timersEnabled}
+                              >
+                                <SettingStepper
+                                  label={meta.label}
+                                  value={screenTimers[k]}
+                                  min={5}
+                                  max={300}
+                                  step={5}
+                                  suffix="sec"
+                                  disabled={!timersEnabled}
+                                  onChange={(v) => setScreenTimers((prev) => ({ ...prev, [k]: v }))}
+                                />
+                              </SettingRow>
+                            );
+                          })}
+                        </div>
+                        <p className="text-xs text-gray-600 dark:text-slate-400 mt-2">
+                          When enabled, these timer values are saved into the current event; otherwise
+                          global defaults apply.
+                        </p>
+                      </div>
+
                       {/* Mode */}
                       <div className={cardClass}>
                         <CardHeading title="Mode" description="Whether this event charges guests or runs as a paid rental." />
@@ -14475,6 +14077,171 @@ This cannot be undone.`
 
                         {/* Guest consent */}
                       </div>
+
+                      {/* Rental options */}
+                      {appMode === "rental" && (
+                        <>
+                          <div className={cardClass}>
+                            <CardHeading title="Rental timer" description="Close the booth automatically after a set time." />
+                            <div className="mt-2">
+                              <SettingRow label="Enable auto-close timer" description="The app closes this many hours after the session starts.">
+                                <SettingToggle label="Enable auto-close timer" checked={rentalTimerEnabled} onChange={setRentalTimerEnabled} />
+                              </SettingRow>
+                              <SettingRow label="Close after" disabled={!rentalTimerEnabled}>
+                                <SettingStepper label="Close after" value={rentalTimerHours} min={1} max={72} suffix="hrs" disabled={!rentalTimerEnabled} onChange={setRentalTimerHours} />
+                              </SettingRow>
+                            </div>
+
+                            <div className="mt-5">
+                              <CardHeading title="Session usage limit" description="Cap how many sessions this rental allows." />
+                            </div>
+                            <div className="mt-2">
+                              <SettingRow label="Limit total sessions" description="The booth stops accepting new guests once the cap is reached.">
+                                <SettingToggle label="Limit total sessions" checked={rentalSessionLimitEnabled} onChange={setRentalSessionLimitEnabled} />
+                              </SettingRow>
+                              <SettingRow label="Maximum sessions" disabled={!rentalSessionLimitEnabled}>
+                                <SettingStepper label="Maximum sessions" value={rentalSessionLimit} min={1} max={999} step={5} disabled={!rentalSessionLimitEnabled} onChange={setRentalSessionLimit} />
+                              </SettingRow>
+                            </div>
+
+
+                            <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-700">
+                              <CardHeading title="Offline &amp; saving" description="How sessions are stored when the booth has no connection." />
+                              {!storagePath && (
+                                <p className="mt-1 text-xs text-amber-600">
+                                  A storage path must be configured in Settings → Storage before offline mode can be enabled.
+                                </p>
+                              )}
+                              <div className="mt-2 grid grid-cols-2 gap-2">
+                                <label className={`inline-flex items-center gap-2 text-sm ${!storagePath ? "opacity-40 cursor-not-allowed" : ""}`}>
+                                  <input
+                                    type="checkbox"
+                                    checked={offlineModeEnabled}
+                                    disabled={!storagePath}
+                                    onChange={(e) => setOfflineModeEnabled(e.target.checked)}
+                                  />
+                                  Offline mode
+                                </label>
+                                <label className={`text-xs text-gray-700 dark:text-slate-300 ${!offlineModeEnabled ? "opacity-40" : ""}`}>
+                                  Auto-save target
+                                  <select
+                                    value={autoSaveTarget}
+                                    disabled={!offlineModeEnabled}
+                                    onChange={(e) => setAutoSaveTarget(e.target.value)}
+                                    className={`${SURFACE_BG} ${SURFACE_BORDER} w-full ${INPUT_RADIUS} px-3 py-2 text-sm outline-none mt-1`}
+                                  >
+                                    <option value="local">Local storage</option>
+                                    <option value="usb">USB drive</option>
+                                  </select>
+                                </label>
+                                <label className="inline-flex items-center gap-2 text-sm col-span-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={endSessionSummaryEnabled}
+                                    onChange={(e) => setEndSessionSummaryEnabled(e.target.checked)}
+                                  />
+                                  Show end-of-session summary
+                                </label>
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {/* Business options */}
+                      {activeMain === "dashboard" && currentEvent && appMode === "business" && (
+                        <>
+                          <div className={cardClass}>
+                            <CardHeading title="Payment" description="Which methods guests can pay with at the booth." />
+                            <div className="mt-2">
+                              <SettingRow label="Enable payment" description="Guests pay before their session starts.">
+                                <SettingToggle label="Enable payment" checked={paymentEnabled} onChange={setPaymentEnabled} />
+                              </SettingRow>
+                              {/* Active gateway info */}
+                              {!activeProvider ? (
+                                <p className="mt-2 text-xs text-amber-600">
+                                  {anyProviderConfigured
+                                    ? "Provider connected but not selected as active — go to Account → Business and click your gateway card to activate it."
+                                    : "No payment provider selected. Configure one in Account → Business."}
+                                </p>
+                              ) : (
+                                <div className="mt-2 flex items-center gap-2">
+                                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Via:</span>
+                                  <span className="text-[11px] font-semibold text-slate-700 capitalize">{activeProvider}</span>
+                                  {activeProviderIsTest && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Test Mode</span>}
+                                </div>
+                              )}
+
+                              <SettingRow label="Cash" description="Accept cash payments at the booth." disabled={!paymentEnabled}>
+                                <SettingToggle
+                                  label="Cash"
+                                  checked={!!paymentProviders.cash}
+                                  onChange={(v) => setPaymentProviders((prev) => ({ ...prev, cash: v }))}
+                                />
+                              </SettingRow>
+
+                              {paymentEnabled && paymentProviders.cash && (
+                                <div className="ml-1 border-l-2 border-slate-200 dark:border-slate-700 pl-3">
+                                  <SettingRow
+                                    label="Cash mode"
+                                    description={cashHardwareDetected
+                                      ? (cashHardwareDevices.length > 0 ? cashHardwareDevices.join(", ") : "Acceptor detected.")
+                                      : "No bill or coin acceptor detected — operator confirms manually."}
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      <SettingSegmented
+                                        label="Cash mode"
+                                        value={cashMode}
+                                        onChange={setCashMode}
+                                        options={[
+                                          { value: "manual", short: "Manual", label: "Manual" },
+                                          {
+                                            value: "hardware",
+                                            short: "Hardware",
+                                            label: "Hardware",
+                                            disabled: !cashHardwareDetected,
+                                            disabledHint: "No bill or coin acceptor detected",
+                                          },
+                                        ]}
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={cashHardwareDetecting}
+                                        onClick={handleDetectCashHardware}
+                                        className="text-[11px] text-blue-600 underline disabled:opacity-50"
+                                      >
+                                        {cashHardwareDetecting ? "Scanning…" : "Scan"}
+                                      </button>
+                                    </div>
+                                  </SettingRow>
+                                </div>
+                              )}
+                            </div>
+
+
+                            <div className="mt-5">
+                              <CardHeading title="Pricing" description="What guests pay for a session and for extra prints." />
+                            </div>
+                            <div className="mt-2">
+                              <SettingRow label="Price per session" description="Charged once per guest session." htmlFor="price-session">
+                                <SettingNumber id="price-session" prefix={currency} min={0} step="0.01" width="w-28" value={pricePerSession} onChange={(v) => setPricePerSession(Number(v))} />
+                              </SettingRow>
+
+                              <SettingRow label="Additional print price" description="Charged per extra copy beyond the included print." htmlFor="price-print">
+                                <SettingNumber id="price-print" prefix={currency} min={0} step="0.01" width="w-28" value={additionalPrintPrice} onChange={(v) => setAdditionalPrintPrice(Number(v))} />
+                              </SettingRow>
+
+                              <SettingRow label="Apply tax" description="Adds tax on top of the prices above.">
+                                <SettingToggle label="Apply tax" checked={taxEnabled} onChange={setTaxEnabled} />
+                              </SettingRow>
+
+                              <SettingRow label="Tax rate" description="Percentage added at checkout." htmlFor="tax-rate" disabled={!taxEnabled}>
+                                <SettingNumber id="tax-rate" suffix="%" min={0} step="0.01" value={taxRate} disabled={!taxEnabled} onChange={(v) => setTaxRate(Number(v))} />
+                              </SettingRow>
+                            </div>
+                          </div>
+                        </>
+                      )}
 
                       <div className={cardClass}>
                         <CardHeading title="Guest Flow" description="What guests see before they start shooting." />
@@ -14700,247 +14467,6 @@ This cannot be undone.`
                         )}
                       </div>
 
-
-                      {/* Rental options */}
-                      {appMode === "rental" && (
-                        <>
-                          <div className={cardClass}>
-                            <CardHeading title="Rental timer" description="Close the booth automatically after a set time." />
-                            <div className="mt-2">
-                              <SettingRow label="Enable auto-close timer" description="The app closes this many hours after the session starts.">
-                                <SettingToggle label="Enable auto-close timer" checked={rentalTimerEnabled} onChange={setRentalTimerEnabled} />
-                              </SettingRow>
-                              <SettingRow label="Close after" disabled={!rentalTimerEnabled}>
-                                <SettingStepper label="Close after" value={rentalTimerHours} min={1} max={72} suffix="hrs" disabled={!rentalTimerEnabled} onChange={setRentalTimerHours} />
-                              </SettingRow>
-                            </div>
-
-                            <div className="mt-5">
-                              <CardHeading title="Session usage limit" description="Cap how many sessions this rental allows." />
-                            </div>
-                            <div className="mt-2">
-                              <SettingRow label="Limit total sessions" description="The booth stops accepting new guests once the cap is reached.">
-                                <SettingToggle label="Limit total sessions" checked={rentalSessionLimitEnabled} onChange={setRentalSessionLimitEnabled} />
-                              </SettingRow>
-                              <SettingRow label="Maximum sessions" disabled={!rentalSessionLimitEnabled}>
-                                <SettingStepper label="Maximum sessions" value={rentalSessionLimit} min={1} max={999} step={5} disabled={!rentalSessionLimitEnabled} onChange={setRentalSessionLimit} />
-                              </SettingRow>
-                            </div>
-
-
-                            <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-700">
-                              <CardHeading title="Offline &amp; saving" description="How sessions are stored when the booth has no connection." />
-                              {!storagePath && (
-                                <p className="mt-1 text-xs text-amber-600">
-                                  A storage path must be configured in Settings → Storage before offline mode can be enabled.
-                                </p>
-                              )}
-                              <div className="mt-2 grid grid-cols-2 gap-2">
-                                <label className={`inline-flex items-center gap-2 text-sm ${!storagePath ? "opacity-40 cursor-not-allowed" : ""}`}>
-                                  <input
-                                    type="checkbox"
-                                    checked={offlineModeEnabled}
-                                    disabled={!storagePath}
-                                    onChange={(e) => setOfflineModeEnabled(e.target.checked)}
-                                  />
-                                  Offline mode
-                                </label>
-                                <label className={`text-xs text-gray-700 dark:text-slate-300 ${!offlineModeEnabled ? "opacity-40" : ""}`}>
-                                  Auto-save target
-                                  <select
-                                    value={autoSaveTarget}
-                                    disabled={!offlineModeEnabled}
-                                    onChange={(e) => setAutoSaveTarget(e.target.value)}
-                                    className={`${SURFACE_BG} ${SURFACE_BORDER} w-full ${INPUT_RADIUS} px-3 py-2 text-sm outline-none mt-1`}
-                                  >
-                                    <option value="local">Local storage</option>
-                                    <option value="usb">USB drive</option>
-                                  </select>
-                                </label>
-                                <label className="inline-flex items-center gap-2 text-sm col-span-2">
-                                  <input
-                                    type="checkbox"
-                                    checked={endSessionSummaryEnabled}
-                                    onChange={(e) => setEndSessionSummaryEnabled(e.target.checked)}
-                                  />
-                                  Show end-of-session summary
-                                </label>
-                              </div>
-                            </div>
-                          </div>
-                        </>
-                      )}
-
-                      {/* Business options */}
-                      {activeMain === "dashboard" && currentEvent && appMode === "business" && (
-                        <>
-                          <div className={cardClass}>
-                            <CardHeading title="Payment" description="Which methods guests can pay with at the booth." />
-                            <div className="mt-2">
-                              <SettingRow label="Enable payment" description="Guests pay before their session starts.">
-                                <SettingToggle label="Enable payment" checked={paymentEnabled} onChange={setPaymentEnabled} />
-                              </SettingRow>
-                              {/* Active gateway info */}
-                              {!activeProvider ? (
-                                <p className="mt-2 text-xs text-amber-600">
-                                  {anyProviderConfigured
-                                    ? "Provider connected but not selected as active — go to Account → Business and click your gateway card to activate it."
-                                    : "No payment provider selected. Configure one in Account → Business."}
-                                </p>
-                              ) : (
-                                <div className="mt-2 flex items-center gap-2">
-                                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Via:</span>
-                                  <span className="text-[11px] font-semibold text-slate-700 capitalize">{activeProvider}</span>
-                                  {activeProviderIsTest && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Test Mode</span>}
-                                </div>
-                              )}
-
-                              <SettingRow label="Cash" description="Accept cash payments at the booth." disabled={!paymentEnabled}>
-                                <SettingToggle
-                                  label="Cash"
-                                  checked={!!paymentProviders.cash}
-                                  onChange={(v) => setPaymentProviders((prev) => ({ ...prev, cash: v }))}
-                                />
-                              </SettingRow>
-
-                              {paymentEnabled && paymentProviders.cash && (
-                                <div className="ml-1 border-l-2 border-slate-200 dark:border-slate-700 pl-3">
-                                  <SettingRow
-                                    label="Cash mode"
-                                    description={cashHardwareDetected
-                                      ? (cashHardwareDevices.length > 0 ? cashHardwareDevices.join(", ") : "Acceptor detected.")
-                                      : "No bill or coin acceptor detected — operator confirms manually."}
-                                  >
-                                    <div className="flex items-center gap-2">
-                                      <SettingSegmented
-                                        label="Cash mode"
-                                        value={cashMode}
-                                        onChange={setCashMode}
-                                        options={[
-                                          { value: "manual", short: "Manual", label: "Manual" },
-                                          {
-                                            value: "hardware",
-                                            short: "Hardware",
-                                            label: "Hardware",
-                                            disabled: !cashHardwareDetected,
-                                            disabledHint: "No bill or coin acceptor detected",
-                                          },
-                                        ]}
-                                      />
-                                      <button
-                                        type="button"
-                                        disabled={cashHardwareDetecting}
-                                        onClick={handleDetectCashHardware}
-                                        className="text-[11px] text-blue-600 underline disabled:opacity-50"
-                                      >
-                                        {cashHardwareDetecting ? "Scanning…" : "Scan"}
-                                      </button>
-                                    </div>
-                                  </SettingRow>
-                                </div>
-                              )}
-                            </div>
-
-
-                            <div className="mt-5">
-                              <CardHeading title="Pricing" description="What guests pay for a session and for extra prints." />
-                            </div>
-                            <div className="mt-2">
-                              <SettingRow label="Price per session" description="Charged once per guest session." htmlFor="price-session">
-                                <SettingNumber id="price-session" prefix={currency} min={0} step="0.01" width="w-28" value={pricePerSession} onChange={(v) => setPricePerSession(Number(v))} />
-                              </SettingRow>
-
-                              <SettingRow label="Additional print price" description="Charged per extra copy beyond the included print." htmlFor="price-print">
-                                <SettingNumber id="price-print" prefix={currency} min={0} step="0.01" width="w-28" value={additionalPrintPrice} onChange={(v) => setAdditionalPrintPrice(Number(v))} />
-                              </SettingRow>
-
-                              <SettingRow label="Apply tax" description="Adds tax on top of the prices above.">
-                                <SettingToggle label="Apply tax" checked={taxEnabled} onChange={setTaxEnabled} />
-                              </SettingRow>
-
-                              <SettingRow label="Tax rate" description="Percentage added at checkout." htmlFor="tax-rate" disabled={!taxEnabled}>
-                                <SettingNumber id="tax-rate" suffix="%" min={0} step="0.01" value={taxRate} disabled={!taxEnabled} onChange={(v) => setTaxRate(Number(v))} />
-                              </SettingRow>
-                            </div>
-                          </div>
-                        </>
-                      )}
-
-                      <div className={cardClass}>
-                        <CardHeading title="Session Settings" description="How a single guest session runs." />
-                        <div className="mt-2">
-                          <SettingRow label="Countdown" description="Seconds counted down before each shot.">
-                            <SettingStepper label="Countdown" value={countdown} onChange={setCountdown} min={1} max={30} suffix="sec" />
-                          </SettingRow>
-
-                          <SettingRow label="Shots per session" description="How many photos each guest session captures.">
-                            <SettingStepper label="Shots per session" value={numberOfShots} onChange={setNumberOfShots} min={1} max={12} />
-                          </SettingRow>
-
-                          {/* Retake limit lived under Pricing, which is not what it
-                              is — it governs the session, so it sits with it. */}
-                          <SettingRow label="Retake limit" description="How many times a guest may reshoot. 0 means no retakes.">
-                            <SettingStepper label="Retake limit" value={retakeLimit} onChange={setRetakeLimit} min={0} max={10} />
-                          </SettingRow>
-
-                          <SettingRow label="Enable custom screen timers" description="Override how long each booth screen stays up.">
-                            <SettingToggle label="Enable custom screen timers" checked={timersEnabled} onChange={setTimersEnabled} />
-                          </SettingRow>
-                        </div>
-                          <div className="mt-3">
-                          <div className="mt-2 flex items-center gap-2">
-                            <button
-                              onClick={() => {
-                                setScreenTimers({ ...screenTimers });
-                                setTimersEnabled(true);
-                                showToast("Using current timers for this event");
-                              }}
-                              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:bg-slate-800 active:scale-[0.98]"
-                            >
-                              Use timers
-                            </button>
-                            <button
-                              onClick={() => {
-                                setScreenTimers({ ...DEFAULT_SCREEN_TIMERS });
-                                setTimersEnabled(true);
-                                showToast("Reset to default timers");
-                              }}
-                              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:bg-slate-800 active:scale-[0.98]"
-                            >
-                              Reset
-                            </button>
-                          </div>
-                        </div>
-                        <div className="mt-2">
-                          {Object.keys(screenTimers).map((k) => {
-                            const meta = SCREEN_TIMER_LABELS[k] ?? { label: k, hint: "" };
-                            return (
-                              <SettingRow
-                                key={k}
-                                label={meta.label}
-                                description={meta.hint}
-                                disabled={!timersEnabled}
-                              >
-                                <SettingStepper
-                                  label={meta.label}
-                                  value={screenTimers[k]}
-                                  min={5}
-                                  max={300}
-                                  step={5}
-                                  suffix="sec"
-                                  disabled={!timersEnabled}
-                                  onChange={(v) => setScreenTimers((prev) => ({ ...prev, [k]: v }))}
-                                />
-                              </SettingRow>
-                            );
-                          })}
-                        </div>
-                        <p className="text-xs text-gray-600 dark:text-slate-400 mt-2">
-                          When enabled, these timer values are saved into the current event; otherwise
-                          global defaults apply.
-                        </p>
-                      </div>
-
                       <div className={cardClass}>
                         <CardHeading title="Photo Storage" description="Where guests can send their photos after the session." />
                         <div className="mt-1">
@@ -15097,6 +14623,31 @@ This cannot be undone.`
                     </div>
                   )}
 
+                  {/* Guest flow: the booth screens in order, and where the movable ones go */}
+                  {activeMain === "dashboard" && currentEvent && activeSub === "flow" && (
+                    <GuestFlowPanel
+                      flow={guestFlow}
+                      setFlow={setGuestFlow}
+                      appMode={appMode}
+                      payment={{
+                        enabled: paymentEnabled,
+                        setEnabled: setPaymentEnabled,
+                        summary: `${PAYMENT_PROVIDER_LABELS[activeProvider] || "No online payment method set"} · ${fmtAmt(pricePerSession, currency)} per session`,
+                      }}
+                      consent={{ enabled: consentEnabled, setEnabled: setConsentEnabled }}
+                      storage={{ enabled: storageChoiceEnabled, setEnabled: setStorageChoiceEnabled }}
+                      survey={{
+                        enabled: guestExperience.survey.enabled,
+                        setEnabled: (v) => updateGuestExperience("survey", { enabled: v }),
+                        questionCount: askableQuestions({ ...guestExperience, survey: { ...guestExperience.survey, enabled: true } }).length,
+                      }}
+                      camera={{ shots: numberOfShots, countdown, retakes: retakeLimit }}
+                      templatesCount={currentEvent?.appliedTemplates?.length ?? 0}
+                      timers={{ enabled: timersEnabled, values: screenTimers, defaults: DEFAULT_SCREEN_TIMERS }}
+                      onOpenSection={(id) => setActiveSub(id)}
+                    />
+                  )}
+
                   {/* Sharing & Delivery */}
                   {activeMain === "dashboard" && currentEvent && activeSub === "sharing" && (
                     <div className="space-y-4">
@@ -15105,13 +14656,12 @@ This cannot be undone.`
                       <div className={cardClass}>
                         <div className="flex items-center justify-between">
                           <div>
-                            <CardHeading title="Sharing Methods" description="How guests receive their photos." />
-                            <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">How guests receive their photos and videos after each session.</div>
+                            <CardHeading title="Sharing Methods" description="How guests receive their photos and videos after each session." />
                           </div>
                         </div>
                         <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
 
-                          {/* QR Code — powered by the online gallery (Plus & Business) */}
+                          {/* QR Code — powered by the online gallery, included with every plan */}
                           <div className={`flex items-start gap-3 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-3.5 transition ${galleryAddonEnabled ? "ring-1 ring-blue-200 border-blue-200" : ""}`}>
                             <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg ${galleryAddonEnabled ? "bg-blue-100 text-blue-600" : "bg-slate-100 text-slate-400 dark:text-slate-500"}`}>
                               <svg className="h-4.5 w-4.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 4a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1V4zm2 1v2h2V5H5zm-2 8a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1v-4zm2 1v2h2v-2H5zm8-10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V4zm2 1v2h2V5h-2z" /></svg>
@@ -15120,17 +14670,17 @@ This cannot be undone.`
                               <div className="flex items-center justify-between">
                                 <CardHeading title="QR Code" description="Guests scan this to open their gallery." />
                                 {galleryAddonEnabled ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-600">
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-600">
                                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Active
                                   </span>
                                 ) : (
-                                  <span className="inline-flex rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-600">Plus &amp; Business</span>
+                                  <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">Needs an active plan</span>
                                 )}
                               </div>
                               <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                                 {galleryAddonEnabled
                                   ? "Guests scan a QR code on the final screen to view and download their photos and videos from their online gallery."
-                                  : "Unlock QR sharing by upgrading to a Plus or Business gallery plan. The booth shows the gallery QR automatically once active."}
+                                  : "The online gallery comes with every plan. Once your plan is active, the booth shows the gallery QR on the final screen automatically."}
                               </div>
                               {!galleryAddonEnabled && (
                                 <button
@@ -15140,7 +14690,7 @@ This cannot be undone.`
                                   onClick={() => setActiveMain("subscription")}
                                   className="mt-2 text-xs font-bold text-blue-600 hover:text-blue-500"
                                 >
-                                  View gallery plans →
+                                  Go to Billing →
                                 </button>
                               )}
                             </div>
@@ -15154,7 +14704,7 @@ This cannot be undone.`
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between">
                                 <div className="text-sm font-semibold text-slate-600">AirDrop</div>
-                                <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">Mac only</span>
+                                <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-500">Mac only</span>
                               </div>
                               <div className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">AirDrop delivery is limited to macOS booths and isn't available yet. It's disabled for now.</div>
                             </div>
@@ -15173,7 +14723,7 @@ This cannot be undone.`
                               <div className="flex items-center justify-between gap-2">
                                 <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">Email</div>
                                 {!galleryAddonEnabled && (
-                                  <span className="inline-flex rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-600">Needs gallery</span>
+                                  <span className="inline-flex rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-600">Needs gallery</span>
                                 )}
                               </div>
                               <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -15189,7 +14739,7 @@ This cannot be undone.`
 
                         </div>
                         <div className="mt-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 px-3 py-2 text-[11px] text-slate-500 dark:text-slate-400">
-                          QR and email sharing use your online gallery (included with Plus &amp; Business). AirDrop is in development and will be enabled automatically when ready.
+                          QR and email sharing use your online gallery (included with every plan). AirDrop is in development and will be enabled automatically when ready.
                         </div>
                       </div>
 
@@ -15198,60 +14748,49 @@ This cannot be undone.`
                         <div className={cardClass}>
                           <div className="flex items-center gap-2">
                             <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">Delivery Screen</div>
-                            <span title="These options are saved but the booth does not read them yet." className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400">Not active yet</span>
                           </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Configure the post-session delivery screen guests see.</div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">The wording on the last screen, where guests scan for their photos. Leave a field blank to use the built-in text, which follows the booth language.</div>
                           <div className="mt-4 space-y-3">
                             <label className="block text-xs text-gray-700 dark:text-slate-300">
                               Screen title
                               <input
                                 type="text"
-                                value={currentEvent?.sharing?.screenTitle ?? "Your photos are ready!"}
+                                value={currentEvent?.sharing?.screenTitle ?? ""}
                                 onChange={(e) => {
                                   const updated = { ...currentEvent, sharing: { ...(currentEvent.sharing || {}), screenTitle: e.target.value } };
                                   setCurrentEvent(updated);
                                 }}
-                                placeholder="Your photos are ready!"
+                                placeholder="We are now printing…"
                                 className={`${SURFACE_BG} ${SURFACE_BORDER} w-full ${INPUT_RADIUS} px-3 py-2 text-sm outline-none mt-1 focus:border-blue-300 focus:ring-2 focus:ring-blue-100 transition`}
                               />
                             </label>
                             <label className="block text-xs text-gray-700 dark:text-slate-300">
                               Screen message
                               <textarea
-                                value={currentEvent?.sharing?.screenMessage ?? "Scan the QR code or choose a delivery method below."}
+                                value={currentEvent?.sharing?.screenMessage ?? ""}
                                 onChange={(e) => {
                                   const updated = { ...currentEvent, sharing: { ...(currentEvent.sharing || {}), screenMessage: e.target.value } };
                                   setCurrentEvent(updated);
                                 }}
-                                placeholder="Scan the QR code or choose a delivery method below."
+                                placeholder="Thank you for choosing Studio Photuna. Scan the QR code to download your photos and clips."
                                 rows={2}
                                 className={`${SURFACE_BG} ${SURFACE_BORDER} w-full ${INPUT_RADIUS} px-3 py-2 text-sm outline-none mt-1 focus:border-blue-300 focus:ring-2 focus:ring-blue-100 transition resize-none`}
                               />
                             </label>
-                            <label className="block text-xs text-gray-700 dark:text-slate-300">
-                              Screen timeout (seconds)
-                              <input
-                                type="number"
-                                min={5}
-                                max={120}
-                                value={currentEvent?.sharing?.screenTimeout ?? 30}
-                                onChange={(e) => {
-                                  const updated = { ...currentEvent, sharing: { ...(currentEvent.sharing || {}), screenTimeout: Number(e.target.value) } };
-                                  setCurrentEvent(updated);
-                                }}
-                                className={`${SURFACE_BG} ${SURFACE_BORDER} w-full ${INPUT_RADIUS} px-3 py-2 text-sm outline-none mt-1 focus:border-blue-300 focus:ring-2 focus:ring-blue-100 transition`}
-                              />
-                            </label>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              How long this screen stays up is the <span className="font-medium text-slate-700 dark:text-slate-300">Printing</span> timer in{" "}
+                              <button type="button" onClick={() => setActiveSub("controls")} className="font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400">Session → Screen timers</button>.
+                            </p>
                           </div>
                         </div>
 
                         <div className={cardClass}>
                           <div className="flex items-center gap-2">
                             <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">Guest Output</div>
-                            <span title="These options are saved but the booth does not read them yet." className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400">Not active yet</span>
+                            <span title="Planned: the booth does not apply these yet." className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400">Planned</span>
                           </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Control what guests receive and output quality.</div>
-                          <div className="mt-2">
+                          <div id="guest-output-note" className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">What guests receive in their online gallery. Not applied yet: today guests get the same full-quality PNG as the print, plus the motion clip when the event records one. Only the trial watermark is ever added.</div>
+                          <fieldset disabled className="mt-2 opacity-60" aria-describedby="guest-output-note">
                             <SettingRow label="Output format" description="JPEG keeps files small; PNG keeps every pixel.">
                               <SettingSegmented
                                 label="Output format"
@@ -15284,7 +14823,7 @@ This cannot be undone.`
                             <SettingRow label="Add watermark to shared photos" description="Applies to shared copies only, not to prints.">
                               <SettingToggle label="Add watermark" checked={currentEvent?.sharing?.watermark ?? false} onChange={(v) => setCurrentEvent({ ...currentEvent, sharing: { ...(currentEvent.sharing || {}), watermark: v } })} />
                             </SettingRow>
-                          </div>
+                          </fieldset>
                         </div>
                       </div>
 
@@ -15440,7 +14979,7 @@ This cannot be undone.`
 
                       {/* ── Row 5: Session Quality ── */}
                       <div>
-                        <div className={`${EYEBROW} mb-2`}>Session Quality</div>
+                        <div className={`${SECTION_TITLE} mb-2`}>Session Quality</div>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                           {[
                             { label: "Completed", value: evCompletedCount, sub: "sessions" },
@@ -15498,7 +15037,7 @@ This cannot be undone.`
                                       <span className="text-gray-500 dark:text-slate-400 tabular-nums">{count}×</span>
                                     </div>
                                     <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
-                                      <div className="h-full bg-violet-500 rounded-full" style={{ width: `${(count/maxTone)*100}%` }} />
+                                      <div className="h-full bg-blue-500 rounded-full" style={{ width: `${(count/maxTone)*100}%` }} />
                                     </div>
                                   </div>
                                 );
@@ -15528,12 +15067,12 @@ This cannot be undone.`
                       {/* ── Row 8: Business revenue details (business mode only) ── */}
                       {!evIsRental && (
                         <div>
-                          <div className={`${EYEBROW} mb-2`}>Revenue Details</div>
+                          <div className={`${SECTION_TITLE} mb-2`}>Revenue Details</div>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                             {[
                               { label: "Additional Prints", value: evTotalAdditionalPrints, sub: "total prints sold" },
-                              { label: "Add-On Revenue", value: fmtAmt(evAdditionalPrintRevenue, evCurrency), sub: "from extra prints" },
-                              { label: "Tax Collected", value: fmtAmt(evTotalTaxCollected, evCurrency), sub: "total tax" },
+                              { label: "Add-on revenue", value: fmtAmt(evAdditionalPrintRevenue, evCurrency), sub: "from extra prints" },
+                              { label: "Tax collected", value: fmtAmt(evTotalTaxCollected, evCurrency), sub: "total tax" },
                               { label: "Avg Rev / Session", value: fmtAmt(evAvgRevPerSession, evCurrency), sub: "across all sessions" },
                             ].map(({ label, value, sub }) => (
                               <div key={label} className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
@@ -15563,7 +15102,7 @@ This cannot be undone.`
 
                       {/* User Analytics Dashboard */}
                       <div className="mt-8 border-t pt-8">
-                        <div className={`${EYEBROW} mb-4`}>Account Analytics</div>
+                        <div className={`${SECTION_TITLE} mb-4`}>Account Analytics</div>
                         <AnalyticsDashboard userId={identity.userId} />
                       </div>
                     </div>
@@ -15631,7 +15170,7 @@ This cannot be undone.`
                           <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
                             <button
                               onClick={() => { navigator.clipboard?.writeText(galleryQrModal.eventQr.qrUrl); showToast?.("Gallery link copied!"); }}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-white dark:bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-violet-700 hover:bg-violet-50 transition"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white dark:bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 transition"
                             >
                               <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                               Copy link
@@ -15840,7 +15379,7 @@ This cannot be undone.`
                           setDeleteTarget(null);
                         }
                       }}
-                      className="inline-flex items-center justify-center rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-red-200 transition hover:-translate-y-0.5 hover:bg-red-700"
+                      className="inline-flex items-center justify-center rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
                     >
                       Delete
                     </button>

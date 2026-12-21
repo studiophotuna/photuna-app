@@ -11,7 +11,8 @@ const SEAT_TIMEOUT_MS = 6000;
 const withTimeout = (promise, ms) =>
   Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
 
-const LicenseCtx = createContext(null);
+// Exported for the development demo (src/dev/DemoMode.js) only.
+export const LicenseCtx = createContext(null);
 
 export function useLicense() {
   return useContext(LicenseCtx);

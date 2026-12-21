@@ -24,9 +24,54 @@ const GoogleIcon = () => (
 /*  Small subcomponents                                                */
 /* ------------------------------------------------------------------ */
 
+// Signed-out layout: the booth photo as a brand panel on the left, the form in
+// a quiet column on the right. On narrow windows the panel drops away and the
+// logo sits above the form.
+export function AuthShell({ mounted = true, wide = false, children }) {
+  return (
+    <div className="photuna-ui flex h-screen overflow-hidden bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <aside className="relative hidden w-[44%] max-w-[760px] flex-shrink-0 overflow-hidden bg-blue-700 lg:block">
+        <img
+          src={process.env.PUBLIC_URL + '/tone-preview.jpg'}
+          alt=""
+          className="absolute inset-0 h-full w-full object-cover"
+          style={{ opacity: 0.42, mixBlendMode: 'luminosity' }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-blue-950/80 via-blue-900/10 to-transparent" aria-hidden="true" />
+        <div className="relative flex h-full flex-col justify-between p-10 xl:p-14">
+          <img src={process.env.PUBLIC_URL + '/logo-dark.png'} alt="Studio Photuna" className="h-14 w-auto self-start brightness-0 invert" />
+          <div className="max-w-md text-white">
+            <p className="text-[28px] font-semibold leading-tight tracking-[-0.015em]">Photo booth software for event operators.</p>
+            <ul className="mt-6 space-y-2.5 text-[15px] text-white/85">
+              <li className="flex items-center gap-3"><span className="h-1.5 w-1.5 rounded-full bg-white/70" aria-hidden="true" />Your camera and printer, set up once per booth</li>
+              <li className="flex items-center gap-3"><span className="h-1.5 w-1.5 rounded-full bg-white/70" aria-hidden="true" />Branded templates, frames and tones per event</li>
+              <li className="flex items-center gap-3"><span className="h-1.5 w-1.5 rounded-full bg-white/70" aria-hidden="true" />Guests scan a QR code for their online gallery</li>
+            </ul>
+          </div>
+        </div>
+      </aside>
+
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+        <div className="flex flex-1 items-center justify-center px-6 py-10">
+          <div
+            className={[
+              `w-full ${wide ? 'max-w-[540px]' : 'max-w-[420px]'} transition-all duration-500 ease-out`,
+              mounted ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0',
+            ].join(' ')}
+          >
+            <img src={process.env.PUBLIC_URL + '/logo-dark.png'} alt="Studio Photuna" className="mb-10 h-12 w-auto dark:brightness-0 dark:invert lg:hidden" />
+            {children}
+          </div>
+        </div>
+        <Footer />
+      </main>
+    </div>
+  );
+}
+
 function Footer() {
   return (
-    <footer className="mt-8 text-center text-xs text-slate-400 dark:text-slate-500">
+    <footer className="px-6 pb-6 text-center text-xs text-slate-400 dark:text-slate-500">
       <nav className="flex items-center justify-center gap-4">
         <a href="mailto:support@photuna.app" className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors">Contact Us</a>
         <a href="https://www.studiophotuna.com/operator-agreement" target="_blank" rel="noopener noreferrer" className="hover:text-slate-700 dark:hover:text-slate-300 transition-colors">Terms &amp; Conditions</a>
@@ -80,13 +125,27 @@ function SignupProgress({ accountDone, awaitingEmail = false }) {
   );
 }
 
+// Sign-in waits on the Studio Photuna server. When it is unreachable the request
+// can hang with no error at all, so the form stops waiting after a while and says
+// why. A request that completes later still signs in through the auth listener.
+const AUTH_TIMEOUT_MS = 20000;
+const AUTH_TIMEOUT_MESSAGE =
+  "The Studio Photuna server isn't responding, so we can't sign you in right now. Check the internet connection and try again in a few minutes.";
+function withAuthTimeout(promise) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(AUTH_TIMEOUT_MESSAGE)), AUTH_TIMEOUT_MS);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 function AuthMessage({ message }) {
   if (!message) return null;
-  const isError = /error|failed|invalid|unexpected|restricted|already registered|confirm your email first/i.test(message);
+  const isError = /error|failed|invalid|unexpected|restricted|already registered|confirm your email first|isn't responding|can't sign you in/i.test(message);
   return (
     <div
       className={[
-        'rounded-2xl border px-4 py-3 text-sm',
+        'rounded-lg border px-4 py-3 text-sm',
         isError
           ? 'border-rose-200 bg-rose-50 text-rose-700'
           : 'border-emerald-200 bg-emerald-50 text-emerald-700',
@@ -138,7 +197,7 @@ function PillPasswordField({ value, onChange, showPassword, onToggle }) {
         />
         <button
           type="button"
-          className="rounded-md px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 transition hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
+          className="rounded-md px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 transition hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
           onClick={onToggle}
           aria-label={showPassword ? 'Hide password' : 'Show password'}
         >
@@ -283,14 +342,14 @@ export default function AuthGate({ children }) {
     setLoading(true);
     try {
       if (mode === 'login') {
-        await login(email, password);
+        await withAuthTimeout(login(email, password));
         setMsg('Signed in successfully.');
       } else {
         if (!termsAccepted) {
           setMsg('Please accept the Privacy Policy and Terms to create an account.');
           return;
         }
-        const result = await register(email, password, name, { termsAccepted: true });
+        const result = await withAuthTimeout(register(email, password, name, { termsAccepted: true }));
         setAccountCreated(true);
         if (result?.needsConfirmation) {
           // Not signed in yet: say so, and what to do, instead of "success".
@@ -320,7 +379,7 @@ export default function AuthGate({ children }) {
         setMsg('Password reset is not available right now.');
         return;
       }
-      await sendPasswordReset(email);
+      await withAuthTimeout(sendPasswordReset(email));
       setMsg('Password reset email sent.');
     } catch (error) {
       setMsg(error?.message ? String(error.message) : 'Reset failed.');
@@ -384,48 +443,19 @@ export default function AuthGate({ children }) {
   /* -------------------- LOGGED OUT -------------------- */
 
   if (!isLoggedIn) {
-    // Shared: blue gradient background used by both landing and form screens
-    const BG = (
-      <div className="absolute inset-0" style={{ background: 'linear-gradient(160deg, #3B82F6 0%, #2563EB 45%, #1E3A8A 100%)' }}>
-        <img
-          src={process.env.PUBLIC_URL + '/tone-preview.jpg'}
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover"
-          style={{ opacity: 0.3, mixBlendMode: 'luminosity' }}
-        />
-      </div>
-    );
-
-    // Shared card width: responsive, at least 60% on md+ screens, never full-width
-    const cardCls = 'w-[92%] sm:w-[78%] md:w-[65%] lg:w-[60%] max-w-[560px]';
 
     /* ---- Landing screen ---- */
     if (mode === 'landing') {
       return (
-        <div className="relative flex h-screen items-center justify-center overflow-auto font-sans" style={{ fontFamily: 'Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
-          {BG}
-
-          {/* Logo above card */}
-          <div className="absolute top-8 left-1/2 z-10 -translate-x-1/2 sm:top-10">
-            <img src={process.env.PUBLIC_URL + '/logo-dark.png'} alt="Studio Photuna" className="h-20 w-auto brightness-0 invert sm:h-24" />
-          </div>
-
-          {/* Card — same placement and size as form screen */}
-          <div
-            className={[
-              cardCls,
-              'relative z-10 mt-20 rounded-2xl bg-white dark:bg-slate-900 px-7 py-8 shadow-[0_8px_28px_rgba(15,23,42,0.16)] transition-all duration-500',
-              mounted ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0',
-            ].join(' ')}
-          >
-            <h1 className="text-[30px] leading-tight font-bold tracking-tight text-slate-900 dark:text-slate-100" style={{ fontFamily: '"Fraunces", ui-serif, Georgia, serif' }}>Let&apos;s get started</h1>
+        <AuthShell mounted={mounted}>
+            <h1 className="text-[30px] font-semibold leading-tight tracking-[-0.02em] text-slate-900 dark:text-slate-100">Welcome to Studio Photuna</h1>
               <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">Sign in to your operator account, or create one to start a 14-day trial.</p>
 
               <div className="mt-7 space-y-2.5">
                 <button
                   type="button"
                   onClick={() => { setMsg(''); setMode('register'); }}
-                  className="flex h-12 w-full items-center justify-center rounded-lg bg-blue-600 text-[15px] font-semibold text-white shadow-md shadow-blue-200 dark:shadow-none transition hover:-translate-y-0.5 hover:bg-blue-700 hover:shadow-lg active:translate-y-0"
+                  className="flex h-12 w-full items-center justify-center rounded-lg bg-blue-600 text-[15px] font-semibold text-white transition hover:bg-blue-700 active:translate-y-0"
                 >
                   Create an account
                 </button>
@@ -440,7 +470,7 @@ export default function AuthGate({ children }) {
 
               <div className="my-6 flex items-center gap-3">
                 <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
-                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">or</span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-500">or</span>
                 <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
               </div>
 
@@ -457,30 +487,24 @@ export default function AuthGate({ children }) {
                 Continue with Google
               </button>
 
-              <AuthMessage message={msg} />
+              <div className="mt-4"><AuthMessage message={msg} /></div>
 
-              <p className="mt-6 text-center text-[11px] leading-5 text-slate-400 dark:text-slate-500">
+              <p className="mt-8 text-center text-[11px] leading-5 text-slate-400 dark:text-slate-500">
                 By continuing you agree to our{' '}
                 <a href="https://www.studiophotuna.com/operator-agreement" target="_blank" rel="noopener noreferrer" className="font-semibold text-slate-600 dark:text-slate-300 underline underline-offset-2 hover:text-slate-900 dark:hover:text-slate-100">Terms</a>
                 {' '}and{' '}
                 <a href="https://www.studiophotuna.com/privacy-framework" target="_blank" rel="noopener noreferrer" className="font-semibold text-slate-600 dark:text-slate-300 underline underline-offset-2 hover:text-slate-900 dark:hover:text-slate-100">Privacy Policy</a>.
               </p>
-          </div>
-        </div>
+        </AuthShell>
       );
     }
 
     /* ---- Check your inbox (sign-up waiting for email confirmation) ---- */
     if (mode === 'confirm') {
       return (
-        <div className="relative flex h-screen items-center justify-center overflow-auto font-sans" style={{ fontFamily: 'Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
-          {BG}
-          <div className="absolute top-8 left-1/2 z-10 -translate-x-1/2 sm:top-10">
-            <img src={process.env.PUBLIC_URL + '/logo-dark.png'} alt="Studio Photuna" className="h-20 w-auto brightness-0 invert sm:h-24" />
-          </div>
-          <div className={[cardCls, 'relative z-10 mt-20 rounded-2xl bg-white dark:bg-slate-900 px-7 py-8 shadow-[0_8px_28px_rgba(15,23,42,0.16)]'].join(' ')}>
+        <AuthShell mounted={mounted}>
             <SignupProgress accountDone awaitingEmail />
-            <h1 className="text-[28px] leading-tight font-bold tracking-tight text-slate-900 dark:text-slate-100" style={{ fontFamily: '"Fraunces", ui-serif, Georgia, serif' }}>Check your inbox</h1>
+            <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-slate-900 dark:text-slate-100">Check your inbox</h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
               We sent a confirmation link to <span className="font-semibold text-slate-900 dark:text-slate-100">{pendingEmail}</span>.
               Open it to activate your account, then come back here and sign in.
@@ -492,7 +516,7 @@ export default function AuthGate({ children }) {
               <button
                 type="button"
                 onClick={() => { setMsg(''); setEmail(pendingEmail); setMode('login'); }}
-                className="flex h-12 w-full items-center justify-center rounded-lg bg-blue-600 text-[15px] font-semibold text-white shadow-md shadow-blue-200 dark:shadow-none transition hover:-translate-y-0.5 hover:bg-blue-700 hover:shadow-lg active:translate-y-0"
+                className="flex h-12 w-full items-center justify-center rounded-lg bg-blue-600 text-[15px] font-semibold text-white transition hover:bg-blue-700 active:translate-y-0"
               >
                 I&apos;ve confirmed &mdash; sign in
               </button>
@@ -513,29 +537,13 @@ export default function AuthGate({ children }) {
               </button>
             </div>
             <div className="mt-4"><AuthMessage message={msg} /></div>
-          </div>
-        </div>
+        </AuthShell>
       );
     }
 
     /* ---- Sign In / Sign Up form — same background, card centered ---- */
     return (
-      <div className="relative flex h-screen items-center justify-center overflow-auto font-sans" style={{ fontFamily: 'Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
-        {BG}
-
-        {/* Logo above card */}
-        <div className="absolute top-8 left-1/2 z-10 -translate-x-1/2 sm:top-10">
-          <img src={process.env.PUBLIC_URL + '/logo-dark.png'} alt="Studio Photuna" className="h-20 w-auto brightness-0 invert sm:h-24" />
-        </div>
-
-        {/* Card */}
-        <div
-          className={[
-            cardCls,
-            'relative z-10 mt-20 rounded-2xl bg-white dark:bg-slate-900 px-7 py-8 shadow-[0_8px_28px_rgba(15,23,42,0.16)] transition-all duration-500',
-            mounted ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0',
-          ].join(' ')}
-        >
+      <AuthShell mounted={mounted}>
           {/* Back button */}
           <button
             type="button"
@@ -551,14 +559,14 @@ export default function AuthGate({ children }) {
           {mode === 'register' && <SignupProgress accountDone={accountCreated} />}
 
           {/* Mode toggle */}
-          <div className="mb-6 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
-            {[['login', 'Sign In'], ['register', 'Sign Up']].map(([key, label]) => (
+          <div className="mb-6 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+            {[['login', 'Sign in'], ['register', 'Create account']].map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => { setMsg(''); setMode(key); }}
                 className={[
-                  'rounded-lg px-4 py-2.5 text-sm font-semibold transition',
+                  'rounded-md px-4 py-2 text-sm font-semibold transition',
                   mode === key ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100',
                 ].join(' ')}
               >
@@ -576,8 +584,8 @@ export default function AuthGate({ children }) {
 
             {mode === 'login' && (
               <div className="flex justify-end">
-                <button type="button" className="text-sm font-bold text-blue-700 dark:text-blue-400 transition hover:text-blue-800 dark:hover:text-blue-300" onClick={handleForgotPassword}>
-                  Forgot Password?
+                <button type="button" className="text-sm font-medium text-blue-700 dark:text-blue-400 transition hover:text-blue-800 dark:hover:text-blue-300" onClick={handleForgotPassword}>
+                  Forgot password?
                 </button>
               </div>
             )}
@@ -597,22 +605,21 @@ export default function AuthGate({ children }) {
             <button
               type="submit"
               disabled={loading || (mode === 'register' && !termsAccepted)}
-              className="mt-2 flex h-12 w-full items-center justify-center rounded-lg bg-blue-600 text-[15px] font-semibold text-white shadow-md shadow-blue-200 dark:shadow-none transition hover:-translate-y-0.5 hover:bg-blue-700 hover:shadow-lg active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:shadow-none"
+              className="mt-2 flex h-12 w-full items-center justify-center rounded-lg bg-blue-600 text-[15px] font-semibold text-white transition hover:bg-blue-700 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:shadow-none"
             >
               {viewCopy.submitLabel}
             </button>
 
             <AuthMessage message={msg} />
           </form>
-        </div>
-      </div>
+      </AuthShell>
     );
   }
 
   /* -------------------- LOGGED IN — account center -------------------- */
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 px-4 py-6 font-sans text-slate-500 dark:text-slate-400 sm:px-6 lg:px-8" style={{ fontFamily: 'Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
+    <div className="photuna-ui min-h-screen bg-slate-50 dark:bg-slate-950 px-4 py-6 text-slate-500 dark:text-slate-400 sm:px-6 lg:px-8">
       <link
         rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
@@ -629,16 +636,12 @@ export default function AuthGate({ children }) {
           </button>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_6px_20px_rgba(15,23,42,0.06)]">
+        <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
           <div className="relative overflow-hidden border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-6 py-7 text-slate-900 dark:text-slate-100 sm:px-8">
-            <div className="pointer-events-none absolute right-[-80px] top-[-70px] h-48 w-64 rotate-[10deg] rounded-[46px] bg-[radial-gradient(circle_at_70%_30%,rgba(37,99,235,0.2),transparent_50%),#dbeafe]" />
             <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
               <div>
-                <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
-                  Account Center
-                </div>
                 <h2
-                  className="mt-3 text-4xl font-black tracking-[-0.055em] text-slate-900 dark:text-slate-100"
+                  className="text-3xl font-semibold tracking-[-0.02em] text-slate-900 dark:text-slate-100"
                 >
                   Signed in successfully
                 </h2>
@@ -652,14 +655,14 @@ export default function AuthGate({ children }) {
           <div className="grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.2fr_0.8fr]">
             <section className="space-y-6">
               <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">Account</p>
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Account</p>
                 <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-sm text-slate-500 dark:text-slate-400">Signed in as</p>
-                    <p className="text-lg font-black text-slate-900 dark:text-slate-100">{user?.email || 'Unknown user'}</p>
+                    <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">{user?.email || 'Unknown user'}</p>
                   </div>
                   <div className="rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-sm text-slate-500 dark:text-slate-400">
-                    Plan: <span className="font-black text-slate-900 dark:text-slate-100">{gating.plan || 'none'}</span>
+                    Plan: <span className="font-semibold text-slate-900 dark:text-slate-100">{gating.plan || 'none'}</span>
                   </div>
                 </div>
               </div>
@@ -667,8 +670,7 @@ export default function AuthGate({ children }) {
               <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">License status</p>
-                    <h3 className="mt-2 text-lg font-semibold text-slate-900">
+                    <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                       {gating.allow ? 'Workspace unlocked' : 'Restricted mode active'}
                     </h3>
                   </div>
@@ -692,7 +694,7 @@ export default function AuthGate({ children }) {
                   <div className="mt-5 rounded-3xl border border-blue-100 bg-blue-50/70 p-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-700">Studio Photuna Pro</p>
+                        <p className="text-sm font-medium text-blue-700 dark:text-blue-300">Studio Photuna Pro</p>
                         <h4 className="mt-1 text-2xl font-semibold text-slate-900 dark:text-slate-100">{selectedProPlan.price}</h4>
                         <p className="mt-1 max-w-lg text-sm leading-6 text-slate-600">{selectedProPlan.note}</p>
                       </div>
@@ -730,7 +732,7 @@ export default function AuthGate({ children }) {
                   {!gating.allow && (
                     <>
                       <button
-                        className="rounded-full bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-200 transition hover:-translate-y-0.5 hover:bg-blue-700 disabled:opacity-50"
+                        className="rounded-full bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
                         onClick={redeemTrial}
                         disabled={planLoading}
                       >
@@ -763,7 +765,7 @@ export default function AuthGate({ children }) {
 
             <aside className="space-y-6">
               <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5">
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">License entitlements</p>
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">License entitlements</p>
                 <div className="mt-4 space-y-2.5 text-sm text-slate-600">
                   {[
                     { label: 'Plan', value: gating.plan || 'Free' },

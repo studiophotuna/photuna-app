@@ -4382,6 +4382,7 @@ app.whenReady().then(async () => {
           theme: preferences.theme || "system",
           desktopNotifications:
             preferences.desktopNotifications !== false,
+          autosave: preferences.autosave === true,
           updatedAt: preferences.updatedAt || null,
         },
       };
@@ -4406,6 +4407,7 @@ app.whenReady().then(async () => {
         ...existing,
         theme: payload.theme || existing.theme || "system",
         desktopNotifications: payload.desktopNotifications !== false,
+        autosave: payload.autosave === true,
         updatedAt: new Date().toISOString(),
       };
 

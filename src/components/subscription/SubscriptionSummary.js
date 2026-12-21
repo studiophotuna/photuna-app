@@ -38,7 +38,7 @@ function UsageMeter({ label, used, max }) {
   return (
     <div className="rounded-lg border border-slate-100 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 px-3 py-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</span>
+        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{label}</span>
         <span className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-100">
           {used}
           <span className="font-medium text-slate-400 dark:text-slate-500"> / {hasLimit ? max : "∞"}</span>
@@ -91,7 +91,7 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
   const features = [
     { label: "Watermark",       value: watermark ? "On photos" : "Removed",                          included: !watermark },
     { label: "Priority support",value: prioritySupport ? "Included" : "Not included",                included: prioritySupport },
-    { label: "Gallery add-on",  value: (ent.galleryEnabled || ent.galleryAddon) ? "Enabled" : "Not included", included: Boolean(ent.galleryEnabled || ent.galleryAddon) },
+    { label: "Online gallery",  value: (ent.galleryEnabled || ent.galleryAddon) ? "Enabled" : "Not active yet", included: Boolean(ent.galleryEnabled || ent.galleryAddon) },
   ];
 
   const showSavingsHint = plan !== "yearly" && prices?.monthly?.amount && prices?.yearly?.annualAmount;
@@ -149,11 +149,11 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
             <div key={label} className="rounded-lg border border-slate-100 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 px-3 py-2.5">
               <div className="flex items-center gap-1.5">
                 {included ? (
-                  <svg className="h-3.5 w-3.5 flex-shrink-0 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                  <svg className="h-3.5 w-3.5 flex-shrink-0 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
                 ) : (
                   <svg className="h-3.5 w-3.5 flex-shrink-0 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                 )}
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{label}</span>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{label}</span>
               </div>
               <div className={`mt-0.5 text-sm font-bold ${included ? "text-slate-900 dark:text-slate-100" : "text-slate-400 dark:text-slate-500"}`}>{value}</div>
             </div>

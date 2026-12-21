@@ -63,18 +63,18 @@ function UpdateModal({ status, version, percent, onInstall }) {
     <div className="fixed inset-0 z-[9999] flex items-end justify-center sm:items-center p-4 bg-slate-900/60 backdrop-blur-sm pointer-events-auto">
       <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white shadow-[0_32px_80px_rgba(0,0,0,0.25)] overflow-hidden">
         {/* Header */}
-        <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-blue-700 to-blue-500">
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-white/20">
-            <svg className="h-5 w-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-100">
+          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-blue-50">
+            <svg className="h-5 w-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d={isReady ? "M5 13l4 4L19 7" : "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"} />
             </svg>
           </div>
           <div>
-            <p className="text-sm font-bold text-white">
+            <p className="text-sm font-semibold text-slate-900">
               {isReady ? "Update ready to install" : "Downloading required update…"}
             </p>
-            {version && <p className="text-[11px] text-white/70">Version {version}</p>}
+            {version && <p className="text-xs text-slate-500">Version {version}</p>}
           </div>
         </div>
 
@@ -107,7 +107,7 @@ function UpdateModal({ status, version, percent, onInstall }) {
             <button
               type="button"
               onClick={onInstall}
-              className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-500 transition active:scale-[0.98]"
+              className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition active:scale-[0.98]"
             >
               Restart &amp; Install
             </button>
@@ -132,14 +132,13 @@ function TrialBenefitsModal({ onStartTrial, onDismiss, loading }) {
     <div className="fixed inset-0 z-[9000] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
       <div className="w-full max-w-md rounded-2xl overflow-hidden bg-white shadow-[0_32px_80px_rgba(0,0,0,0.22)]">
         {/* Header */}
-        <div className="bg-gradient-to-br from-blue-700 to-blue-500 px-6 py-5">
-          <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-blue-200 mb-1">Limited-time offer</p>
-          <h2 className="text-xl font-extrabold text-white leading-tight">Try Photuna Pro free<br/>for 14 days</h2>
-          <p className="mt-1 text-sm text-blue-100">No credit card required. No commitment.</p>
+        <div className="border-b border-slate-100 px-6 pt-6 pb-5">
+          <h2 className="text-2xl font-semibold leading-tight tracking-[-0.015em] text-slate-900">Try Photuna Pro free<br/>for 14 days</h2>
+          <p className="mt-1.5 text-sm text-slate-500">No credit card required. No commitment.</p>
         </div>
         {/* Benefits */}
         <div className="px-6 py-5">
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-3">What you get</p>
+          <p className="text-sm font-semibold text-slate-900 mb-3">What you get</p>
           <ul className="space-y-2.5">
             {BENEFITS.map((b) => (
               <li key={b} className="flex items-start gap-2.5">
@@ -160,7 +159,7 @@ function TrialBenefitsModal({ onStartTrial, onDismiss, loading }) {
             type="button"
             onClick={onStartTrial}
             disabled={loading}
-            className="w-full rounded-xl bg-blue-600 py-3 text-sm font-bold text-white shadow-md shadow-blue-200 hover:bg-blue-700 active:scale-[0.98] transition disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full rounded-lg bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700 active:scale-[0.98] transition disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {loading ? "Starting trial…" : "Start Free Trial"}
           </button>

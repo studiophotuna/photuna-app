@@ -2,7 +2,8 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { supabase } from '../services/supabase.js';
 import { trackRegistration } from '../services/analyticsTracker.js';
 
-const AuthCtx = createContext(null);
+// Exported for the development demo (src/dev/DemoMode.js) only.
+export const AuthCtx = createContext(null);
 export function useAuth() { return useContext(AuthCtx); }
 
 function clearSupabaseAuthStorage() {

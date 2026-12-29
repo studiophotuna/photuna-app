@@ -7,6 +7,8 @@
   "description": "Studio Photuna – Ahead of the moment",
   "author": "Studio Photuna <studiophotuna.com>",
   "dependencies": {
+    "@capacitor/app": "^8.1.3",
+    "@capacitor/browser": "^8.0.6",
     "@capacitor/camera": "^8.2.2",
     "@capacitor/core": "^8.5.0",
     "@capacitor/filesystem": "^8.1.2",

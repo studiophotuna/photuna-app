@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase } from '../services/supabase.js';
 import { trackRegistration } from '../services/analyticsTracker.js';
+import { isNativeApp, signInWithGoogleNative } from '../platform/nativeOAuth.js';
 
 // Exported for the development demo (src/dev/DemoMode.js) only.
 export const AuthCtx = createContext(null);
@@ -258,6 +259,12 @@ export function AuthProvider({ children }) {
    * On success, onAuthStateChange fires and sets the user.
    */
   const loginWithGoogle = useCallback(async () => {
+    // iPad app: Google opens in an in-app sheet and returns through the app's
+    // URL scheme. The web redirect below would land on app.studiophotuna.com.
+    if (!window.electron?.invoke && isNativeApp()) {
+      await signInWithGoogleNative(supabase, { access_type: 'offline', prompt: 'consent' });
+      return;
+    }
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {

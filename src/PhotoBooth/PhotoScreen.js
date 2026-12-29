@@ -9,7 +9,6 @@ import { boothTheme, BoothChip, logoOnEveryScreen } from "../components/booth/bo
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported, pauseUsbLiveView } from "../services/usbLiveView";
 import { openCameraStream } from "../utils/camera";
-import { setStatusBarBackground } from "../utils/safeArea";
 
 
 function normalizeTemplateGuide(templateSelection) {
@@ -149,9 +148,6 @@ export default function PhotoScreen({
   const guideMaskOpacity = event?.settings?.guideMaskOpacity ?? 0.22;
 
   const capturesRef = useRef([]);
-
-  // The camera fills the screen, so the strip behind an iPad's status bar is black.
-  useEffect(() => setStatusBarBackground("#000000"), []);
 
   // Load global settings as fallback for camera config not in the event
   const [globalCameraSettings, setGlobalCameraSettings] = useState(null);
@@ -756,7 +752,7 @@ export default function PhotoScreen({
 
       {/* Portrait: inline header overlaid at top */}
       {isPortrait && (
-        <div className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between" style={{ padding: '2vh 4vw' }}>
+        <div className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between" style={{ padding: '2vh 4vw', paddingTop: 'calc(2vh + var(--safe-top, 0px))' }}>
           {!logoOnEveryScreen(event)
             ? <span />
             : logoPath
@@ -769,13 +765,13 @@ export default function PhotoScreen({
 
       {/* Landscape: separate logo + counter elements */}
       {!isPortrait && (<>
-        <div className="absolute top-6 left-6 z-20">
+        <div className="absolute left-6 z-20" style={{ top: 'calc(1.5rem + var(--safe-top, 0px))' }}>
           {!logoOnEveryScreen(event) ? null : logoPath ? (<img src={normalizeToFileUrl(logoPath)} alt="logo" style={{ maxHeight: 52, maxWidth: "40vw" }} className="object-contain" />) : (<>
             <h1 className="font-bold" style={{ fontFamily: headerFont, color: headerFontColor, fontSize: 'clamp(22px, 3.5vw, 56px)' }}><span>{boothName}</span></h1>
             {tagline && <p style={{ color: generalFontColor, fontSize: 'clamp(12px, 1.4vw, 22px)' }}>{tagline}</p>}
           </>)}
         </div>
-        <div className="absolute top-6 right-6 z-20">
+        <div className="absolute right-6 z-20" style={{ top: 'calc(1.5rem + var(--safe-top, 0px))' }}>
           {shotProgress}
         </div>
       </>)}
@@ -889,7 +885,7 @@ export default function PhotoScreen({
 
       {/* Camera error display + action row */}
       {cameraError && !usbPreviewActive && (
-        <div className="absolute inset-x-0 top-28 z-40 flex flex-col items-center">
+        <div className="absolute inset-x-0 z-40 flex flex-col items-center" style={{ top: 'calc(7rem + var(--safe-top, 0px))' }}>
           <div className="px-4 py-2 rounded-full bg-red-600/80 text-white text-sm shadow">
             {t.cameraError}
           </div>

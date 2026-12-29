@@ -213,37 +213,13 @@ html {
 }
 
 /* ── iPad and tablet safe areas ────────────────────────────────────────────
-   The app starts below the status bar and stays above the home indicator, and
-   a "full height" screen is the height that is left, so nested h-screen
-   layouts still fit exactly. These rules follow env(safe-area-inset-*)
-   directly, so they update the moment iOS reports the insets (it can do so
-   after the page has loaded). Where there is no inset (Windows booths, desktop
-   browsers) env() is 0 and nothing changes. Inside @supports so a browser
-   without env() keeps the normal Tailwind sizes instead of losing them.
-   html.safe-area (src/utils/safeArea.js) only colours the strip behind the
-   status bar to match the current screen (--app-status-bg). */
+   Screens run edge to edge, under an iPad's status bar, like other iOS apps.
+   Only their top content (top bar, logo, sidebar brand row, editor header)
+   adds --safe-top to its own top spacing, so it sits below the clock and
+   battery while the background still fills the screen. --safe-top follows
+   env(safe-area-inset-top) live and is 0 on Windows and desktop browsers;
+   src/utils/safeArea.js sets it for the iPad app if iOS reports nothing. */
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-}
-@supports (padding-top: env(safe-area-inset-top)) {
-  body {
-    padding-top: var(--safe-top);
-    padding-bottom: var(--safe-bottom);
-  }
-  .h-screen {
-    height: calc(100vh - var(--safe-top) - var(--safe-bottom));
-  }
-  .min-h-screen {
-    min-height: calc(100vh - var(--safe-top) - var(--safe-bottom));
-  }
-  .fixed.top-0 {
-    top: var(--safe-top);
-  }
-}
-html.safe-area body {
-  background-color: var(--app-status-bg, #ffffff);
-}
-html.safe-area.dark body {
-  background-color: var(--app-status-bg, #020617);
 }

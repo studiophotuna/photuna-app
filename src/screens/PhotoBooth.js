@@ -59,7 +59,7 @@ function RentalStatusBar({ timerEnabled, timerHours, startTime, expired, limitEn
   }, [timerEnabled, timerHours, startTime]);
 
   return (
-    <div className="absolute top-0 left-0 right-0 z-40 flex items-center justify-center gap-6 bg-black/60 backdrop-blur-sm px-4 py-1.5 text-[11px] font-mono text-white/70">
+    <div className="absolute top-0 left-0 right-0 z-40 flex items-center justify-center gap-6 bg-black/60 backdrop-blur-sm px-4 py-1.5 text-[11px] font-mono text-white/70" style={{ paddingTop: 'calc(0.375rem + var(--safe-top, 0px))' }}>
       {timerEnabled && (
         <span className={expired ? "text-red-400 font-bold" : ""}>
           {expired ? "TIME EXPIRED" : `Time left: ${remaining}`}

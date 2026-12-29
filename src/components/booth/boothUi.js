@@ -10,8 +10,7 @@
 // shadows of their own — that mix is what made the booth feel like several
 // different apps.
 
-import React, { useEffect, useState } from "react";
-import { setStatusBarBackground } from "../../utils/safeArea";
+import React, { useState } from "react";
 import { motion } from "framer-motion";
 
 /* ------------------------------ colour helpers ------------------------------ */
@@ -128,9 +127,6 @@ export function logoOnEveryScreen(event) {
  * the welcome and thank-you screens.
  */
 export function BoothTopBar({ theme, logoSrc = null, name = "", showLogo = true, children, style }) {
-  // On an iPad the strip behind the status bar takes this screen's background.
-  const statusBg = theme?.bg;
-  useEffect(() => setStatusBarBackground(statusBg), [statusBg]);
   return (
     <div
       className="shrink-0 flex items-center justify-between"
@@ -139,6 +135,9 @@ export function BoothTopBar({ theme, logoSrc = null, name = "", showLogo = true,
         zIndex: 20,
         gap: 16,
         padding: "clamp(12px, 2vh, 28px) clamp(16px, 3vw, 48px)",
+        // The screen's background runs under an iPad's status bar; the logo and
+        // timer start below it. --safe-top is 0 on Windows and desktop.
+        paddingTop: "calc(clamp(12px, 2vh, 28px) + var(--safe-top, 0px))",
         ...style,
       }}
     >

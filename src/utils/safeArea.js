@@ -3,14 +3,13 @@
 // The page is allowed to run edge to edge (viewport-fit=cover in index.html,
 // the black-translucent status bar for Home Screen apps, and contentInset
 // "never" in capacitor.config.ts), so on an iPad or a tablet the top of every
-// screen sat under the clock and battery. index.css moves the app below the
-// status bar using env(safe-area-inset-*) directly. This file only sets the
-// "safe-area" class (used to colour the strip behind the status bar) on
-// devices that actually report an inset.
+// screen's top content sat under the clock and battery. Screens still fill the
+// whole screen; their top sections add --safe-top (index.css) to their own
+// spacing. This file marks devices that report an inset (html.safe-area) and,
+// in the iPad app, falls back to the standard status bar height if iOS
+// reports none.
 
 import { Capacitor } from "@capacitor/core";
-
-const STATUS_BG = "--app-status-bg";
 
 function measure() {
   if (typeof document === "undefined" || !document.body) return;
@@ -60,17 +59,4 @@ export function initSafeArea() {
   window.addEventListener("resize", run);
   window.addEventListener("orientationchange", () => setTimeout(run, 250));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) run(); });
-}
-
-/**
- * Colour behind the status bar, so it matches the screen under it instead of
- * showing a plain band. Returns a function that restores the default.
- */
-export function setStatusBarBackground(color) {
-  if (typeof document === "undefined" || !color) return () => {};
-  const root = document.documentElement;
-  root.style.setProperty(STATUS_BG, color);
-  return () => {
-    if (root.style.getPropertyValue(STATUS_BG) === color) root.style.removeProperty(STATUS_BG);
-  };
 }

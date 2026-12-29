@@ -10110,7 +10110,11 @@ This cannot be undone.`
         <div className={`relative h-screen flex-shrink-0 transition-[width] duration-200 ease-out ${wideWindow && !sidebarCollapsed ? "w-[232px]" : "w-14"}`}>
         <aside className={`absolute inset-y-0 left-0 flex flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ease-out dark:border-slate-800 dark:bg-slate-900 ${navCollapsed ? "w-14" : "w-[232px]"} ${sidebarOverlay ? "z-40 shadow-xl" : "z-10"}`}>
           {/* Brand */}
-          <div className={`flex h-16 flex-shrink-0 items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 ${navCollapsed ? "justify-center px-0" : "px-4"}`}>
+          <div
+            className={`flex flex-shrink-0 items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 ${navCollapsed ? "justify-center px-0" : "px-4"}`}
+            // The sidebar runs under an iPad's status bar; the logo row starts below it.
+            style={{ height: "calc(4rem + var(--safe-top, 0px))", paddingTop: "var(--safe-top, 0px)" }}
+          >
             {navCollapsed ? (
               <button
                 type="button"
@@ -10258,7 +10262,7 @@ This cannot be undone.`
           <main className="h-full min-h-0 overflow-y-auto">
                         {/* Forms and reading pages get a measured width; lists, reports and the
                 event workspace use the whole screen. */}
-            <div className={`mx-auto w-full ${["account", "subscription", "helpcenter", "booths", "settings"].includes(activeMain) ? "max-w-[1240px]" : "max-w-[1600px]"} px-6 pt-6 pb-10 xl:px-8 2xl:px-10`}>
+            <div className={`mx-auto w-full ${["account", "subscription", "helpcenter", "booths", "settings"].includes(activeMain) ? "max-w-[1240px]" : "max-w-[1600px]"} px-6 pt-6 pb-10 xl:px-8 2xl:px-10`} style={{ paddingTop: "calc(1.5rem + var(--safe-top, 0px))" }}>
 
               {activeMain === "home" && renderHomeDashboard()}
 
@@ -10290,7 +10294,12 @@ This cannot be undone.`
                 const nFrames = Array.isArray(currentEvent?.appliedFrames) ? currentEvent.appliedFrames.length : 0;
                 const mode = currentEvent?.settings?.appMode ?? appMode ?? DEFAULT_APP_MODE;
                 return (
-                  <div className="sticky top-0 z-20 -mx-6 -mt-6 mb-6 border-b border-slate-200 bg-slate-50 px-6 pb-4 pt-5 dark:border-slate-800 dark:bg-slate-950 xl:-mx-8 xl:px-8 2xl:-mx-10 2xl:px-10">
+                  <div
+                    className="sticky top-0 z-20 -mx-6 -mt-6 mb-6 border-b border-slate-200 bg-slate-50 px-6 pb-4 pt-5 dark:border-slate-800 dark:bg-slate-950 xl:-mx-8 xl:px-8 2xl:-mx-10 2xl:px-10"
+                    // Starts at the very top so it also covers an iPad's status bar
+                    // when stuck; its text sits below the status bar.
+                    style={{ marginTop: "calc(-1.5rem - var(--safe-top, 0px))", paddingTop: "calc(1.25rem + var(--safe-top, 0px))" }}
+                  >
                     <div className="flex flex-wrap items-end justify-between gap-4">
                       <div className="min-w-0">
                         <nav className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">

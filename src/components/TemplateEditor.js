@@ -1348,7 +1348,7 @@ export default function TemplateEditor({
         <div className="photuna-ui fixed inset-0 z-50 overflow-hidden">
             <div className="flex h-full w-full flex-col overflow-hidden bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
                 {/* Document bar */}
-                <header className="flex h-12 flex-shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 dark:border-slate-800 dark:bg-slate-900">
+                <header className="flex flex-shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 dark:border-slate-800 dark:bg-slate-900" style={{ height: "calc(3rem + var(--safe-top, 0px))", paddingTop: "var(--safe-top, 0px)" }}>
                     <button type="button" onClick={onClose} className={ED_BTN_QUIET} title="Close the editor without saving">
                         <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
                         <span className={wideEditor ? "" : "sr-only"}>Templates</span>

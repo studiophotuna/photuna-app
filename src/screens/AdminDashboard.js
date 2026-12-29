@@ -25,6 +25,7 @@ import PlanCards from "../components/subscription/PlanCards";
 import { useAuth } from "../context/AuthContext";
 import * as licensingApi from "../services/licensingApi";
 import { getDeviceIdentity, deviceTypeLabel, deviceDisplayName, takesSeat, isNativeApp } from "../platform/deviceIdentity";
+import { openCameraStream } from "../utils/camera";
 import { buildReceiptHtml, loadLogoDataUrl, formatReceiptMoney, formatReceiptDate } from "../lib/receiptDocument";
 import SubscriptionSummary from "../components/subscription/SubscriptionSummary";
 import TemplateEditor from "../components/TemplateEditor";
@@ -13129,10 +13130,9 @@ This cannot be undone.`
                                   if (el.srcObject) return;
                                   (async () => {
                                     try {
-                                      const constraints = selectedCameraId
-                                        ? { video: { deviceId: { exact: selectedCameraId } }, audio: false }
-                                        : { video: true, audio: false };
-                                      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                                      const stream = await openCameraStream(
+                                        selectedCameraId ? { deviceId: { exact: selectedCameraId } } : true
+                                      );
                                       if (el) el.srcObject = stream;
                                     } catch (e) { console.warn("Preview camera failed:", e?.message); }
                                   })();

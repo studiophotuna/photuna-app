@@ -8,6 +8,7 @@ import { normalizeToFileUrl } from "../utils/mediaUrl";
 import { boothTheme, BoothChip, logoOnEveryScreen } from "../components/booth/boothUi";
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported, pauseUsbLiveView } from "../services/usbLiveView";
+import { openCameraStream } from "../utils/camera";
 
 
 function normalizeTemplateGuide(templateSelection) {
@@ -220,7 +221,7 @@ export default function PhotoScreen({
           ? { deviceId: { exact: deviceId }, width: { ideal: desiredWidth }, height: { ideal: desiredHeight } }
           : { width: { ideal: desiredWidth, max: desiredWidth }, height: { ideal: desiredHeight, max: desiredHeight }, facingMode };
 
-        stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+        stream = await openCameraStream(videoConstraints, { facingMode });
 
         if (cameraStreamRef) cameraStreamRef.current = stream;
         window.__cameraStream = stream;

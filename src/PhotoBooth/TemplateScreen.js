@@ -10,6 +10,7 @@ import { boothTheme, BoothTopBar, BoothTimer, TYPE, SCREEN_MOTION, logoOnEverySc
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported } from "../services/usbLiveView";
 import { templateDesignOverlay } from "../lib/templateDesign";
+import { openCameraStream } from "../utils/camera";
 
 const PORTRAIT_PAGE_SIZE = 4;
 
@@ -313,7 +314,7 @@ export default function TemplateScreen({
           ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
           : { width: { ideal: 1920 }, height: { ideal: 1080 } };
 
-        const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+        const stream = await openCameraStream(videoConstraints, { facingMode: event?.settings?.facingMode ?? "user" });
 
         if (!mounted) return;
 

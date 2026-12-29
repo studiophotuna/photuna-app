@@ -15,6 +15,7 @@
 import { Preferences } from '@capacitor/preferences';
 import { SecureStoragePlugin } from 'capacitor-secure-storage-plugin';
 import { registerPlugin } from '@capacitor/core';
+import { isNativeApp } from './deviceIdentity';
 import { supabase } from '../services/supabase';
 import { changePassword } from '../services/licensingApi';
 import { uploadSessionImages } from '../services/uploadSessionImages';
@@ -534,17 +535,33 @@ export const capacitorShim = {
   capturesList: async () => ({ items: [] }),
   getCapturedPhotos: async () => [],
   listCameras: async () => {
-    if (!navigator.mediaDevices?.enumerateDevices) return [];
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const videoDevices = devices.filter(d => d.kind === 'videoinput');
-      return videoDevices.map((d, i) => ({
-        id: d.deviceId || `ipad-camera-${i}`,
-        label: d.label || (i === 0 ? 'Back Camera' : i === 1 ? 'Front Camera' : `Camera ${i + 1}`),
-      }));
-    } catch {
-      return [];
+    const md = navigator.mediaDevices;
+    if (!md?.enumerateDevices) return [];
+    const videoInputs = async () => (await md.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    let cams = await videoInputs().catch(() => []);
+    // iOS and Android hide camera ids and names until camera access is
+    // allowed. The old code then invented ids ("ipad-camera-0"), saved one as
+    // the booth camera, and the capture screen could never open it. Ask for
+    // access once, then list again.
+    if (!cams.length || cams.some((d) => !d.deviceId || !d.label)) {
+      try {
+        const probe = await md.getUserMedia({ video: true, audio: false });
+        probe.getTracks().forEach((t) => t.stop());
+        cams = await videoInputs();
+      } catch (err) {
+        if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
+          throw new Error(isNativeApp()
+            ? 'Camera access is off for Photuna Booth. On the iPad, open Settings › Photuna Booth and turn on Camera, then tap Refresh.'
+            : 'Camera access is blocked for this site. Allow the camera in your browser settings, then tap Refresh.');
+        }
+      }
     }
+    return cams
+      .filter((d) => d.deviceId)
+      .map((d, i) => ({
+        id: d.deviceId,
+        label: d.label || (i === 0 ? 'Front camera' : i === 1 ? 'Back camera' : `Camera ${i + 1}`),
+      }));
   },
   getCameraCapabilities: async () => ({}),  // iPad: no capability probe
 

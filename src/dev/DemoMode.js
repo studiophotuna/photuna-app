@@ -143,7 +143,9 @@ const DEMO_APPEARANCE = {
 // Saving an event from the dashboard stores its countdown and screen timers;
 // the demo events were never saved, so the booth fell back to its much
 // shorter built-in timers. Give them what a newly saved event gets.
-const DEMO_TIMING = { countdown: 5, screenTimers: { ...DEFAULT_SCREEN_TIMERS } };
+// ?retakes=N turns on the retake review screen (it is off on a new event).
+const demoRetakes = Number(new URLSearchParams(window.location.search).get("retakes")) || 0;
+const DEMO_TIMING = { countdown: 5, screenTimers: { ...DEFAULT_SCREEN_TIMERS }, ...(demoRetakes > 0 ? { retakeLimit: demoRetakes } : {}) };
 store.events = store.events.map((ev) => ({
   appearance: { ...DEMO_APPEARANCE },
   ...ev,

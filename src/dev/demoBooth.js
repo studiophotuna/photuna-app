@@ -11,6 +11,7 @@ const ok = (extra = {}) => Promise.resolve({ ok: true, ...extra });
  * browser's camera for the whole page while the demo is open.
  */
 export function installDemoCamera() {
+  const cleanFeed = new URLSearchParams(window.location.search).has("clean");
   const md = navigator.mediaDevices;
   if (!md || md.__photunaDemo) return;
 
@@ -36,11 +37,14 @@ export function installDemoCamera() {
       const y = (canvas.height - h) / 2 + 20 * Math.cos(t / 5);
       ctx.drawImage(img, x, y, w, h);
     }
-    ctx.fillStyle = "rgba(15,23,42,0.6)";
-    ctx.fillRect(24, canvas.height - 64, 300, 40);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "600 20px system-ui, sans-serif";
-    ctx.fillText(`Demo camera · ${new Date().toLocaleTimeString()}`, 38, canvas.height - 37);
+    // ?clean leaves the label off, for screenshots used on the website.
+    if (!cleanFeed) {
+      ctx.fillStyle = "rgba(15,23,42,0.6)";
+      ctx.fillRect(24, canvas.height - 64, 300, 40);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "600 20px system-ui, sans-serif";
+      ctx.fillText(`Demo camera · ${new Date().toLocaleTimeString()}`, 38, canvas.height - 37);
+    }
     requestAnimationFrame(draw);
   };
   requestAnimationFrame(draw);
@@ -96,7 +100,10 @@ export function makeDemoBoothApi(store) {
     getFrames: async () => store.frames,
     getSettings: async () => ({}),
     setSettings: () => ok(),
-    getAppearance: async () => ({}),
+    // The app's store returns the look the operator saved for their event.
+    // Every demo event shares one look, so return it. Screens that read this
+    // (photo pick) need the event's fonts and logo, not built-in defaults.
+    getAppearance: async () => store.events?.[0]?.appearance || {},
     getEventData: async () => ({}),
     getCurrentEventId: async () => store.events[0]?.id ?? null,
     getActiveTemplate: async () => null,

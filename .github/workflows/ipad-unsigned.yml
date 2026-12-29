@@ -1,0 +1,89 @@
+# Builds an UNSIGNED iPad app (.ipa) for sideloading with Sideloadly and a free
+# Apple ID. Testing only: a free Apple ID's install stops opening after 7 days.
+#
+# Run it by hand: GitHub → Actions → "iPad app (unsigned)" → Run workflow.
+# When it finishes, download "Photuna-Booth-<version>" from the run's
+# Artifacts (a zip with the .ipa inside).
+#
+# Cost: the repository is private, so this uses macOS minutes, which count 10×
+# against the plan's monthly allowance. That is why it never runs on push.
+#
+# The REACT_APP_* values are public: they ship inside every copy of the app
+# (installer, website, iPad) and protect nothing on their own. Database rules
+# do that. They are here because .env files are not in the repository.
+name: iPad app (unsigned)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ipad-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CI: "false"
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1" # the desktop runtime is not needed for the iPad
+      REACT_APP_SUPABASE_URL: "https://elthktbvojsmvhtxxqnz.supabase.co"
+      REACT_APP_SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVsdGhrdGJ2b2pzbXZodHh4cW56Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ2NzYzMjUsImV4cCI6MjA5MDI1MjMyNX0.5QrzeI0WKJclFLHEBgZH7WxsHPdKBJmdEtpqlyXg9PQ"
+      REACT_APP_LICENSE_PUBLIC_KEY: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4vCe2uBeXFInvZwswLKI\nJeWOry7qYv74Myner4uEpXUbdV4dNyiYbmOMyCv2jackjtMzzzyQMnFXLCWZ3P6w\nh52qlZAmyFtu00+UcKDdWQyZ6WfXLnZNhbpq3FOL96EzQaq/r2HPsYn89Wcygk7U\nE54ZDBAYuXQ1nHYtEnzAAWMHP+kJ1E9Zi2qDASrxCMCi5ocezIxAz8Q6nDThRS/G\nL8AVgUkyXNJ1Z6unM6OjlyDPvVU7XJ8BRDB9K2T8mPpXlUmpmb6oDMHQtDnF1jQ6\nssYJD4Q1ad0w7r1wJcA4NMCdqVDfH+4aNZuV+cg7rioQpQyweI8ZfKJkFlmK/LeM\nMwIDAQAB\n-----END PUBLIC KEY-----"
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22 # the Capacitor CLI requires Node 22 or later
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Copy the app into the iPad project
+        run: npx cap sync ios
+
+      - name: Build the iPad app without signing
+        run: |
+          set -eo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+
+      - name: Package the .ipa
+        run: |
+          set -eo pipefail
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" build-ipa
+          cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/build-ipa/Photuna-Booth-$VERSION.ipa" Payload)
+          ls -la build-ipa
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Photuna-Booth-${{ env.VERSION }}
+          path: build-ipa/*.ipa
+          retention-days: 14
+          if-no-files-found: error

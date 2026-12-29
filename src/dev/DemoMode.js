@@ -169,7 +169,7 @@ const auth = {
   loading: false,
   login: async () => {}, loginWithGoogle: async () => {}, register: async () => ({}),
   resendConfirmation: async () => {}, sendPasswordReset: async () => {},
-  logout: () => { window.location.href = window.location.pathname; },
+  logout: () => { window.location.href = PUBLIC_DEMO ? WEBSITE_DEMO_PAGE : window.location.pathname; },
 };
 // ?demo&plan=trial|monthly|yearly&provider=paddle previews each Billing state.
 const demoQuery = new URLSearchParams(window.location.search);
@@ -185,6 +185,53 @@ const license = {
   loading: false,
   refreshLicense: async () => {}, deviceLimit: 5, deviceSeat: { used: 1, limit: 5 }, refreshDeviceSeat: async () => {},
 };
+
+// The public build at studiophotuna.com/live-demo (see src/index.js).
+const PUBLIC_DEMO = process.env.REACT_APP_PUBLIC_DEMO === "1";
+const WEBSITE_DEMO_PAGE = "https://studiophotuna.com/demo";
+
+// The booth and dashboard are laid out for a computer or tablet screen, so the
+// demo is offered there only. iPadOS reports itself as a Mac; touch support
+// tells the two apart. Android tablets leave "Mobile" out of their user agent.
+function isPhoneDevice() {
+  const ua = navigator.userAgent || "";
+  const touch = navigator.maxTouchPoints || 0;
+  if ((/Macintosh/.test(ua) && touch > 1) || /iPad|Tablet/i.test(ua)) return false;
+  if (/iPhone|iPod|Windows Phone|BlackBerry/i.test(ua)) return true;
+  if (/Android/i.test(ua)) return /Mobile/i.test(ua);
+  const shortSide = Math.min(window.screen?.width || 0, window.screen?.height || 0);
+  return touch > 0 && shortSide > 0 && shortSide < 600;
+}
+
+function PhoneNotice() {
+  const link = { display: "block", padding: "14px 20px", borderRadius: 999, textDecoration: "none", textAlign: "center",
+    font: "600 16px system-ui, sans-serif" };
+  return (
+    <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24,
+      background: "#ffffff", color: "#111827", fontFamily: "system-ui, sans-serif" }}>
+      <div style={{ maxWidth: 380, width: "100%" }}>
+        <h1 style={{ font: "700 26px/1.25 system-ui, sans-serif", margin: "0 0 12px" }}>The live demo needs a bigger screen</h1>
+        <p style={{ font: "400 16px/1.55 system-ui, sans-serif", color: "#374151", margin: "0 0 28px" }}>
+          Open this page on a computer, iPad or tablet to try the photo booth and the operator dashboard.
+        </p>
+        <a href={WEBSITE_DEMO_PAGE} style={{ ...link, background: "#2563eb", color: "#ffffff", marginBottom: 12 }}>Watch the walkthrough</a>
+        <a href="https://studiophotuna.com/" style={{ ...link, border: "1px solid #d1d5db", color: "#111827" }}>Back to studiophotuna.com</a>
+      </div>
+    </main>
+  );
+}
+
+function BackToWebsite() {
+  return (
+    <a
+      href={WEBSITE_DEMO_PAGE}
+      style={{ position: "fixed", right: 12, bottom: 44, zIndex: 9999, padding: "6px 12px", borderRadius: 999,
+        background: "#2563eb", color: "#fff", font: "600 12px system-ui, sans-serif", textDecoration: "none" }}
+    >
+      ← Back to studiophotuna.com
+    </a>
+  );
+}
 
 function DemoBanner() {
   return (
@@ -214,6 +261,8 @@ function ExitBoothButton({ onExit }) {
 export default function DemoMode() {
   // The event the booth is running, or null for the dashboard.
   const [boothEvent, setBoothEvent] = useState(null);
+  const [phone] = useState(isPhoneDevice);
+  if (phone) return <PhoneNotice />;
   return (
     <AuthCtx.Provider value={auth}>
       <LicenseCtx.Provider value={license}>
@@ -228,6 +277,7 @@ export default function DemoMode() {
           </HashRouter>
         )}
         <DemoBanner />
+        {PUBLIC_DEMO && !boothEvent && <BackToWebsite />}
       </LicenseCtx.Provider>
     </AuthCtx.Provider>
   );

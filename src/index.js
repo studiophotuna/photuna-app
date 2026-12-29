@@ -24,10 +24,12 @@ if (typeof window !== 'undefined' && window.electron?._capacitorPlaceholder) {
 }
 
 
-// Register service worker for PWA/iPad — skipped in Electron (file://) and dev
+// Register service worker for PWA/iPad — skipped in Electron (file://), dev,
+// and the public demo (it lives in a folder of the website, not at its root)
 if (
   'serviceWorker' in navigator &&
   process.env.NODE_ENV === 'production' &&
+  process.env.REACT_APP_PUBLIC_DEMO !== '1' &&
   window.location.protocol !== 'file:'
 ) {
   window.addEventListener('load', () => {
@@ -35,10 +37,12 @@ if (
   });
 }
 
-// Development-only demo with example data, for when sign-in is unavailable:
-// open the dev server address with ?demo. NODE_ENV is "production" in every
-// build, so this branch and the demo file are removed from the installed app.
-if (process.env.NODE_ENV === "development" && new URLSearchParams(window.location.search).has("demo")) {
+// Demo with example data. In development, open the dev server with ?demo.
+// The public demo (npm run build:demo, hosted at studiophotuna.com/live-demo)
+// is built with REACT_APP_PUBLIC_DEMO=1 and always opens it. Every other build
+// has neither, so this branch and the demo file are removed from it.
+if (process.env.REACT_APP_PUBLIC_DEMO === "1" ||
+    (process.env.NODE_ENV === "development" && new URLSearchParams(window.location.search).has("demo"))) {
   const DemoMode = require("./dev/DemoMode").default;
   ReactDOM.createRoot(document.getElementById("root")).render(<DemoMode />);
 } else

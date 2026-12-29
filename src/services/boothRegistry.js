@@ -37,14 +37,16 @@ export async function registerBooth({ userId, boothName, fingerprint, platform, 
 
   registeredBoothId = data.id;
 
-  // Heartbeat every 30 seconds to maintain online status
+  // Heartbeat every 60 seconds to maintain online status. Each beat is a
+  // database write; the dashboard counts a booth offline after 2 minutes, so
+  // one missed beat still shows it online.
   heartbeatInterval = setInterval(async () => {
     if (!registeredBoothId) return;
     await supabase
       .from('booths')
       .update({ is_online: true, last_seen_at: new Date().toISOString() })
       .eq('id', registeredBoothId);
-  }, 30_000);
+  }, 60_000);
 
   return data;
 }

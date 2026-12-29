@@ -9,6 +9,7 @@ import { useLayout } from "../utils/useLayout";
 import { boothTheme, BoothTopBar, BoothTimer, TYPE, SCREEN_MOTION, logoOnEveryScreen } from "../components/booth/boothUi";
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported } from "../services/usbLiveView";
+import { templateDesignOverlay } from "../lib/templateDesign";
 
 /* --------------------------- Responsive SVG icons --------------------------- */
 const PhotoStripVertical = () => (
@@ -62,6 +63,45 @@ const PostcardLandscape = () => (
     <rect x="16" y="18" width="120" height="72" rx="4" fill="#e5e5e5" />
   </svg>
 );
+
+/**
+ * A template as the print it makes: its own photo slots filled with a sample
+ * photo, under its first frame, on white paper. Guests see what they will get
+ * instead of an abstract thumbnail.
+ */
+const SAMPLE_PHOTO = `${process.env.PUBLIC_URL || ""}/tone-preview.jpg`;
+function TemplateSample({ slots, layout, overlaySrc, designSrc, sizeClass }) {
+  const aspect = { "2x6": "2 / 6", "6x4": "6 / 4", "6x2": "6 / 2" }[layout] || "4 / 6";
+  return (
+    <div
+      className={`relative overflow-hidden ${sizeClass}`}
+      style={{ aspectRatio: aspect, backgroundColor: "#ffffff", borderRadius: 4, boxShadow: "0 14px 40px rgba(0,0,0,0.22)" }}
+    >
+      {slots.map((slot, i) => (
+        <div
+          key={slot.id ?? i}
+          className="absolute overflow-hidden"
+          style={{
+            left: `${(slot.x ?? 0) * 100}%`,
+            top: `${(slot.y ?? 0) * 100}%`,
+            width: `${(slot.w ?? 0) * 100}%`,
+            height: `${(slot.h ?? 0) * 100}%`,
+            transform: `rotate(${slot.rotation || 0}deg)`,
+            backgroundColor: "#e5e7eb",
+          }}
+        >
+          <img src={SAMPLE_PHOTO} alt="" draggable={false} className="w-full h-full object-cover" />
+        </div>
+      ))}
+      {overlaySrc && (
+        <img src={overlaySrc} alt="" draggable={false} className="absolute inset-0 w-full h-full pointer-events-none" style={{ objectFit: "fill" }} />
+      )}
+      {designSrc && (
+        <img src={designSrc} alt="" draggable={false} className="absolute inset-0 w-full h-full pointer-events-none" style={{ objectFit: "fill" }} />
+      )}
+    </div>
+  );
+}
 
 /** Two-up strip preview: supports vertical (2x6) and horizontal (6x2) */
 function TwoUpStrip({
@@ -154,6 +194,8 @@ const LOCALES = {
     descRental:
       "After you’ve selected your template, we’ll jump straight to the camera.",
     secondsSuffix: "s",
+    photo: "photo",
+    photos: "photos",
   },
   tl: {
     choose: "Pumili",
@@ -164,12 +206,15 @@ const LOCALES = {
     descRental:
       "Pagkapili ng template, derecho na tayo sa camera.",
     secondsSuffix: "seg",
+    photo: "litrato",
+    photos: "litrato",
   },
 };
+// Settings store Filipino as "fil"; these strings are keyed "tl".
+const LOCALE_ALIASES = { fil: "tl", filipino: "tl", tagalog: "tl" };
 function resolveLocale(code) {
-  if (!code) return LOCALES.en;
-  const key = String(code).toLowerCase();
-  return LOCALES[key] || LOCALES.en;
+  const key = String(code || "en").toLowerCase();
+  return LOCALES[LOCALE_ALIASES[key] ?? key] || LOCALES.en;
 }
 
 function withCacheBust(url, version) {
@@ -200,9 +245,11 @@ export default function TemplateScreen({
   onCancel = () => { },
   defaultTimer = DEFAULT_TIMERS.template,
   cameraStreamRef = null,
+  paymentNext = null, // from the guest flow: is payment the step after this one?
+  frames = [],        // the event's frames, to show each template under its own
 }) {
   const api = getBridge();
-  const { isPortrait, isUnsupported, isTablet } = useLayout();
+  const { isPortrait, isUnsupported } = useLayout();
 
   /* ---------- Load global fallbacks when no event prop is passed ---------- */
   const [globalAppearance, setGlobalAppearance] = useState(null);
@@ -311,7 +358,8 @@ export default function TemplateScreen({
       backgroundMediaPath: merged.backgroundMediaPath
         ? normalizeToFileUrl(merged.backgroundMediaPath)
         : null,
-      boothName: evApp.boothName ?? gApp.boothName ?? cfg?.eventName ?? "Event",
+      // Blank names fall back like missing ones, as on the other booth screens.
+      boothName: evApp.boothName || gApp.boothName || cfg?.eventName || "Studio Photuna",
     };
   }, [currentEvent, globalAppearance, cfg?.eventName]);
 
@@ -354,7 +402,7 @@ export default function TemplateScreen({
     false;
 
   const description =
-    appMode === "business" && paymentEnabled ? t.descBusiness : t.descRental;
+    (paymentNext ?? (appMode === "business" && paymentEnabled)) ? t.descBusiness : t.descRental;
 
   /* ------------------------------ Templates ------------------------------ */
   const normalizeTemplate = (tpl) => {
@@ -419,7 +467,16 @@ export default function TemplateScreen({
         icon = <PostcardSquare />;
       }
     }
-    return { id, name, layout, thumbSrc, icon };
+    // Its photo slots and first frame, for the drawn sample.
+    const slots = Array.isArray(tpl.previewMeta?.slots) ? tpl.previewMeta.slots : [];
+    const frameIds = [tpl.previewMeta?.activeFrameId, ...(tpl.previewMeta?.attachedFrameIds ?? [])].filter(Boolean);
+    const layoutKey = String(layout || "4x6").toLowerCase();
+    const overlaySrc = frameIds
+      .map((fid) => frames.find((f) => f?.id === fid)?.previews?.[layoutKey]?.originalDataUrl)
+      .find(Boolean) || null;
+    const photoCount = slots.filter((sl) => !sl.sourceSlotId).length;
+    const designSrc = templateDesignOverlay(tpl);
+    return { id, name, layout, thumbSrc, icon, slots, overlaySrc, designSrc, photoCount };
   };
 
   const finalTemplates =
@@ -625,62 +682,35 @@ export default function TemplateScreen({
                     onSelect(tpl);
                     if (typeof onApplyTemplate === "function") onApplyTemplate(tpl);
                   }}
-                  className={`flex-shrink-0 snap-start ${isPortrait ? "w-[260px]" : isTablet ? "w-[320px]" : "w-[300px] sm:w-[340px] md:w-[380px] lg:w-[420px]"} flex flex-col items-center group touch-manipulation transition-all rounded-md focus:outline-none`}
+                  className={`flex-shrink-0 snap-start ${isPortrait ? "w-[40vw]" : "w-[26vw] min-w-[240px] max-w-[460px]"} flex flex-col items-center group touch-manipulation rounded-xl p-3 focus:outline-none focus-visible:ring-4`}
                   style={{ backgroundColor: "transparent" }}
                 >
                   <div
-                    className={`flex items-center ${isPortrait ? "h-[300px]" : isTablet ? "h-[360px]" : "h-[340px] md:h-[400px] lg:h-[460px]"} justify-center transform transition-all duration-300 group-hover:-translate-y-1 group-active:scale-[0.98] w-full`}
-                    style={{
-                      borderColor: "rgba(229, 231, 235, 1)",
-                    }}
+                    className={`flex items-center justify-center w-full ${isPortrait ? "h-[34vh]" : "h-[52vh]"} transition-transform duration-200 group-active:scale-[0.97]`}
                   >
-                    {(() => {
-                      const layoutKey = String(tpl.layout || "").toLowerCase();
-                      const aspectMap = {
-                        "4x6": "aspect-[4/6]",
-                        "2x6": "aspect-[2/6]",
-                        "6x4": "aspect-[6/4]",
-                        "6x2": "aspect-[6/2]",
-                      };
-                      const aspectClass = aspectMap[layoutKey] ?? aspectMap["4x6"];
-                      const isTall = layoutKey === "4x6" || layoutKey === "2x6";
-
-                      return (
-                        <div
-                          className={`pointer-events-none ${aspectClass} ${isTall
-                            ? (isPortrait ? "h-[290px]" : isTablet ? "h-[350px]" : "h-[330px] md:h-[390px] lg:h-[450px]")
-                            : (isPortrait ? "w-[290px]" : isTablet ? "w-[310px]" : "w-[330px] md:w-[390px] lg:w-[450px]")
-                          } flex items-center justify-center`}
-                        >
-                          {tpl.thumbSrc ? (
-                            layoutKey === "2x6" || layoutKey === "6x2" ? (
-                              <TwoUpStrip
-                                src={tpl.thumbSrc}
-                                alt={tpl.name}
-                                orientation={layoutKey}
-                              />
-                            ) : (
-                              <>
-                                <img
-                                  src={tpl.thumbSrc}
-                                  alt={tpl.name}
-                                  className="w-full h-full object-cover"
-                                  style={{ border: `1px solid ${theme.line}`, borderRadius: 10 }}
-                                  onError={(e) => {
-                                    e.currentTarget.style.display = 'none';
-                                    const fb = e.currentTarget.parentElement?.querySelector('[data-thumb-fallback]');
-                                    if (fb) fb.style.display = 'flex';
-                                  }}
-                                />
-                                <div data-thumb-fallback className="w-full h-full" style={{ display: 'none' }}>{tpl.icon}</div>
-                              </>
-                            )
-                          ) : (
-                            <div className="w-full h-full">{tpl.icon}</div>
-                          )}
-                        </div>
-                      );
-                    })()}
+                    {tpl.slots.length > 0 ? (
+                      <TemplateSample
+                        slots={tpl.slots}
+                        layout={String(tpl.layout || "4x6").toLowerCase()}
+                        overlaySrc={tpl.overlaySrc}
+                        designSrc={tpl.designSrc}
+                        sizeClass={["6x4", "6x2"].includes(String(tpl.layout).toLowerCase()) ? "w-[92%]" : "h-[92%]"}
+                      />
+                    ) : (
+                      // No slots saved with the template: its uploaded thumbnail, or a layout icon.
+                      <div className={`pointer-events-none flex items-center justify-center ${["6x4", "6x2"].includes(String(tpl.layout).toLowerCase()) ? "w-[92%]" : "h-[92%]"}`}>
+                        {tpl.thumbSrc ? (
+                          <img
+                            src={tpl.thumbSrc}
+                            alt={tpl.name}
+                            className="max-w-full max-h-full object-contain"
+                            style={{ border: `1px solid ${theme.line}`, borderRadius: 6 }}
+                          />
+                        ) : (
+                          <div className="w-full h-full">{tpl.icon}</div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div
@@ -696,6 +726,11 @@ export default function TemplateScreen({
                   >
                     {tpl.name}
                   </div>
+                  {tpl.photoCount > 0 && (
+                    <div style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted, marginTop: 2 }}>
+                      {tpl.photoCount} {tpl.photoCount === 1 ? t.photo : t.photos}
+                    </div>
+                  )}
                 </button>
               ))}
             </div>

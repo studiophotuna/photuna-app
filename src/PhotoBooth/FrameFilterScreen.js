@@ -7,6 +7,8 @@ import { loadGoogleFont } from "../utils/fontLoader";
 import { DEFAULT_APPEARANCE } from "../utils/appearance";
 import { useLayout } from "../utils/useLayout";
 import { applyLutToPixels, renderLutPreview, resolveCustomSpec } from "../utils/toneSpec";
+import { GATEWAY_SUPPORTED_CURRENCIES } from "../lib/gatewayCurrencies";
+import { templateDesignOverlay, mergeOverlays } from "../lib/templateDesign";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, panelStyle, selectionStyle, logoOnEveryScreen } from "../components/booth/boothUi";
 import OperatorPinPad from "../components/booth/OperatorPinPad";
 import { getOperatorPinHash } from "../utils/operatorPin";
@@ -60,6 +62,13 @@ const LOCALES = {
     continue: "Print →",
     preparing: "Preparing...",
     empty: "Empty",
+    frameHint: "Swipe the photo to change the frame",
+    prevFrame: "Previous frame",
+    nextFrame: "Next frame",
+    background: "Background",
+    copies: "Copies",
+    firstIncluded: "First print included.",
+    eachExtra: "each extra copy",
   },
   tl: {
     tone: "Tono",
@@ -77,12 +86,21 @@ const LOCALES = {
     continue: "Magpatuloy →",
     preparing: "Inehanda...",
     empty: "Wala",
+    frameHint: "I-swipe ang litrato para palitan ang frame",
+    prevFrame: "Nakaraang frame",
+    nextFrame: "Susunod na frame",
+    background: "Background",
+    copies: "Kopya",
+    firstIncluded: "Kasama na ang unang print.",
+    eachExtra: "bawat dagdag na kopya",
   },
 };
 
+// Settings store Filipino as "fil"; these strings are keyed "tl".
+const LOCALE_ALIASES = { fil: "tl", filipino: "tl", tagalog: "tl" };
 function resolveLocale(code) {
   const key = String(code || "en").toLowerCase();
-  return LOCALES[key] || LOCALES.en;
+  return LOCALES[LOCALE_ALIASES[key] ?? key] || LOCALES.en;
 }
 
 const TONEEFFECTS = [
@@ -116,12 +134,6 @@ const FRAMES = [
 const resolvedWidth = 1200;
 const resolvedHeight = 1800;
 
-const GATEWAY_SUPPORTED_CURRENCIES = {
-  paymongo: ["PHP"],
-  xendit:   ["IDR", "PHP", "SGD", "USD", "MYR", "VND"],
-  stripe:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "TRY", "SGD", "MYR", "THB", "JPY", "KRW", "INR", "HKD", "TWD", "CNY", "AUD", "CAD", "NZD"],
-  paypal:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "HUF", "CZK", "MYR", "PHP", "SGD", "THB", "TWD", "JPY", "AUD", "CAD", "NZD", "HKD"],
-};
 
 // Same mapping you use in AdminDashboard
 function mapFrameNameToStyleId(name = "") {
@@ -293,6 +305,22 @@ async function overlayForMotion(src, layout) {
   }
 }
 
+/**
+ * The motion clip takes one overlay. With a template design (text and images,
+ * design mode) the design is laid over the frame first; without one this is
+ * exactly overlayForMotion.
+ */
+async function motionOverlay(frameSrc, designSrc, layout) {
+  if (!designSrc) return overlayForMotion(frameSrc, layout);
+  const [w, h] = MOTION_OVERLAY_SIZE[String(layout || "").toLowerCase()] || [1200, 1800];
+  try {
+    return await mergeOverlays(frameSrc, designSrc, w, h);
+  } catch (err) {
+    console.warn("[motion] design overlay could not be prepared:", err?.message || err);
+    return overlayForMotion(frameSrc, layout);
+  }
+}
+
 /* ---------------------------- Compose Print Image ---------------------------- */
 
 async function composePrintImage({
@@ -304,6 +332,7 @@ async function composePrintImage({
   slots,
   photos,
   watermark = false,
+  designOverlay = null, // template design (design mode): drawn over the frame
 }) {
   function loadImage(src) {
     return new Promise((resolve, reject) => {
@@ -624,6 +653,13 @@ async function composePrintImage({
       }
     }
 
+    // Template design (text and images) above the frame. Drawn per strip, so a
+    // 2x6 or 6x2 strip doubled onto its sheet carries it on both copies.
+    if (designOverlay) {
+      const designImg = await loadImage(designOverlay);
+      ctx.drawImage(designImg, 0, 0, areaW, areaH);
+    }
+
     if (watermark) {
       drawTrialWatermark(ctx, areaW, areaH);
     }
@@ -728,7 +764,7 @@ export default function FrameFilterScreen({
   event = null,
 }) {
   const api = typeof window !== "undefined" ? window.electron ?? window.api ?? null : null;
-  const { isPortrait, isUnsupported, isTablet } = useLayout();
+  const { isPortrait, isUnsupported } = useLayout();
 
   const [timeLeft, setTimeLeft] = useState(countdownStart);
   // Event resolution
@@ -740,6 +776,9 @@ export default function FrameFilterScreen({
   const [allFrames, setAllFrames] = useState([]);
   const [framesLoading, setFramesLoading] = useState(true);
   const [framesLoadError, setFramesLoadError] = useState(false);
+  // Frames change by swiping the print; the direction drives the slide-in.
+  const swipeRef = useRef(null);
+  const [frameDir, setFrameDir] = useState(0);
 
   const loadFrames = useCallback(async () => {
     if (!api?.getFrames) { setFramesLoading(false); return; }
@@ -1095,6 +1134,10 @@ export default function FrameFilterScreen({
     }
   }, [framesToShow, frameId]);
 
+  // Text and images the operator added to this template (design mode), as one
+  // transparent image prepared when the template was saved. Null otherwise.
+  const designOverlay = useMemo(() => templateDesignOverlay(templateSelection), [templateSelection]);
+
   const activeFrame = useMemo(() => {
     // If nothing is attached/selected, return null to represent "no frame".
     const entry = framesToShow.find(f => f.id === frameId);
@@ -1361,66 +1404,6 @@ export default function FrameFilterScreen({
   const previewSrcFor = (src) =>
     (activeCustomTone?.spec?.lut && src && lutPreviewsRef.current[`${activeCustomTone.id}|${src}`]) || src;
 
-  // The photo a slot shows, as the main preview resolves it (clone slots show
-  // their source slot's photo), for the frame thumbnails.
-  const slotPhotoSrc = (slot) => {
-    const source = slot?.sourceSlotId
-      ? (template?.slots?.find((s) => s.id === slot.sourceSlotId) ?? slot)
-      : slot;
-    const index = Number(source?.photoIndex);
-    const src = source?.photoUrl ?? (Number.isFinite(index) ? photos[index] : null);
-    return src ? previewSrcFor(src) : null;
-  };
-
-  // One frame in the frame row: a thumbnail of the real print, its name, and a
-  // clear selected state.
-  const renderFrameCard = (f, thumbHeight) => {
-    const isActive = frameId === f.id;
-    // The thumbnail shows the frame, so the name is only read out by assistive tech.
-    const labelText = f.label ? f.label[String(langCode).toLowerCase().startsWith("tl") ? "tl" : "en"] : "Frame";
-    return (
-      <button
-        key={f.id}
-        type="button"
-        data-active={isActive}
-        aria-pressed={isActive}
-        aria-label={labelText}
-        title={labelText}
-        onClick={() => setFrameId(f.id)}
-        className="shrink-0 flex flex-col items-center transition-all duration-200"
-        style={{
-          scrollSnapAlign: "start",
-          padding: 8,
-          borderRadius: 22,
-          fontFamily: buttonFont,
-          // Thin border on every frame; the selected one sits on a dark background.
-          backgroundColor: isActive ? "rgba(17,17,17,0.88)" : "rgba(255,255,255,0.04)",
-          border: `1px solid ${isActive ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.22)"}`,
-        }}
-      >
-        <div className="relative">
-          <FrameThumb
-            frame={f}
-            layoutKey={normalizedLayout}
-            slots={template?.slots || []}
-            photoSrcFor={slotPhotoSrc}
-            filter={toneFilter}
-            height={thumbHeight}
-          />
-          {isActive && (
-            <span
-              className="absolute flex items-center justify-center rounded-full font-bold"
-              style={{ top: 6, right: 6, width: 24, height: 24, backgroundColor: buttonBgColor, color: buttonFontColor, fontSize: 13, boxShadow: "0 2px 6px rgba(0,0,0,0.3)" }}
-            >
-              ✓
-            </span>
-          )}
-        </div>
-      </button>
-    );
-  };
-
-
   const additionalFee = useMemo(() => {
     if (!allowExtraCopies) return 0;
     return Math.max(0, (quantity - 1) * unitPrice);
@@ -1617,6 +1600,7 @@ export default function FrameFilterScreen({
         slots: template.slots,
         photos,
         watermark,
+        designOverlay,
       });
 
       composedBurst = await composeBurstPrintImage({
@@ -1655,7 +1639,7 @@ export default function FrameFilterScreen({
               activeFrame?.useBgColor
                 ? (pickedBgHex || activeFrame?.selectedColor || activeFrame?.bgHexes?.[0] || "#ffffff")
                 : (activeFrame?.color || "#ffffff"),
-            frameOverlayDataUrl: await overlayForMotion(activeFrame?.overlay?.[normalizedLayout], normalizedLayout),
+            frameOverlayDataUrl: await motionOverlay(activeFrame?.overlay?.[normalizedLayout], designOverlay, normalizedLayout),
             qrImage: qr,
             quantity: 1,
             pricing: {
@@ -1677,7 +1661,7 @@ export default function FrameFilterScreen({
             frameId,
             selectedToneEffectId: tone,
             toneSpec: outputToneSpec,
-            selectedFrameStyleId: activeFrame.id,
+            selectedFrameStyleId: activeFrame?.id ?? null, // null when the template has no frames
             auto: true,
           });
         }
@@ -1716,7 +1700,7 @@ export default function FrameFilterScreen({
             activeFrame?.useBgColor
               ? (pickedBgHex || activeFrame?.selectedColor || activeFrame?.bgHexes?.[0] || "#ffffff")
               : (activeFrame?.color || "#ffffff"),
-          frameOverlayDataUrl: await overlayForMotion(activeFrame?.overlay?.[normalizedLayout], normalizedLayout),
+          frameOverlayDataUrl: await motionOverlay(activeFrame?.overlay?.[normalizedLayout], designOverlay, normalizedLayout),
           qrImage: qr,
           quantity: 1,
           pricing: {
@@ -1737,7 +1721,7 @@ export default function FrameFilterScreen({
           frameId,
           selectedToneEffectId: tone,
           toneSpec: outputToneSpec,
-          selectedFrameStyleId: activeFrame.id,
+          selectedFrameStyleId: activeFrame?.id ?? null, // null when the template has no frames
           auto: isAuto,
         });
       }
@@ -1766,6 +1750,13 @@ export default function FrameFilterScreen({
 
     if (!allowExtraCopies || additionalFee <= 0) {
       closePopup();
+      return;
+    }
+
+    // A gateway that can't take this currency is a setup fault, not "no
+    // payment": without cash there is no way to pay, so nothing prints free.
+    if (gatewayConfigured && !gatewayCurrencyMatch && !hasCashProvider) {
+      setError("Payment isn't set up correctly for extra copies. Please ask the booth staff.");
       return;
     }
 
@@ -1823,7 +1814,7 @@ export default function FrameFilterScreen({
             activeFrame?.useBgColor
               ? (pickedBgHex || activeFrame?.selectedColor || activeFrame?.bgHexes?.[0] || "#ffffff")
               : (activeFrame?.color || "#ffffff"),
-          frameOverlayDataUrl: await overlayForMotion(activeFrame?.overlay?.[normalizedLayout], normalizedLayout),
+          frameOverlayDataUrl: await motionOverlay(activeFrame?.overlay?.[normalizedLayout], designOverlay, normalizedLayout),
           qrImage: qr,
           quantity,
           pricing: {
@@ -1893,402 +1884,350 @@ export default function FrameFilterScreen({
         <BoothTimer theme={theme} seconds={timeLeft} />
       </BoothTopBar>
 
-      {/* ── Body: 2-column (landscape) or reordered stack (portrait) ── */}
-      {/* minmax(0, …): a column must never grow to fit a scroll row's full
-          width, or the preview is pushed off screen. */}
-      <div className={`flex-1 min-h-0 ${isPortrait ? "flex flex-col" : "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] pb-[50px]"}`}>
+      {/* ── Body: the print is the stage; tones, copies and Print beside it ── */}
+      {(() => {
+        const isTl = /^(tl|fil|tagalog)/i.test(String(langCode || ""));
+        const frameName = (f) => (f?.label ? (f.label[isTl ? "tl" : "en"] ?? f.label.en ?? t.frame) : t.frame);
+        const frameIndex = Math.max(0, framesToShow.findIndex((f) => f.id === frameId));
+        const canSwitchFrames = framesToShow.length > 1;
+        const goFrame = (dir) => {
+          if (!canSwitchFrames) return;
+          const n = framesToShow.length;
+          setFrameDir(dir);
+          setFrameId(framesToShow[(frameIndex + dir + n) % n].id);
+        };
+        // A sideways swipe on the print changes the frame; a tap does nothing.
+        const onStageDown = (e) => { swipeRef.current = { x: e.clientX, y: e.clientY }; };
+        const onStageUp = (e) => {
+          const start = swipeRef.current;
+          swipeRef.current = null;
+          if (!start) return;
+          const dx = e.clientX - start.x;
+          const dy = e.clientY - start.y;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) goFrame(dx < 0 ? 1 : -1);
+        };
 
-      {/* Controls column — portrait: bottom flex-1, landscape: left column */}
-      <div
-        className={isPortrait ? "flex-1 min-h-0 min-w-0 flex flex-col" : "col-span-1 h-full min-h-0 min-w-0 flex flex-col"}
-        style={isPortrait ? { order: 2 } : undefined}
-      >
-        {isPortrait ? (
-          /* ── Portrait: compact horizontal chip rows, no vertical scroll ── */
-          // Scrolls vertically if the rows need more room, so the preview above
-          // always keeps its height.
-          <div className="flex-1 min-h-0 min-w-0 overflow-y-auto flex flex-col" style={{ padding: '1vh 4vw 0', scrollbarWidth: 'none' }}>
-            {/* Tone chips */}
-            <div className="shrink-0 mb-2">
-              <div className="font-bold mb-1" style={{ fontFamily: headerFont, color: headerFontColor, fontSize: 'clamp(14px, 2vw, 28px)' }}>
-                {t.tone}
-              </div>
-              <PremiumScrollRow gap={8} rows={2} activeKey={tone}>
-                {toneEffectsToShow.map((f) => {
-                  const isActive = tone === f.id;
-                  const label = f.label[String(langCode).toLowerCase().startsWith("tl") ? "tl" : "en"];
-                  return (
-                    <button key={f.id} type="button" data-active={isActive} onClick={() => setTone(f.id)}
-                      className="shrink-0 rounded-full px-4 py-2 font-semibold transition-all duration-200"
-                      style={{ scrollSnapAlign: "start", fontFamily: buttonFont, backgroundColor: isActive ? "rgba(17,17,17,0.88)" : "rgba(255,255,255,0.06)", color: isActive ? "#ffffff" : generalFontColor, border: `1px solid ${isActive ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.22)"}`, fontSize: 'clamp(12px, 1.8vw, 22px)', whiteSpace: 'nowrap' }}
-                    >{label}</button>
-                  );
-                })}
-              </PremiumScrollRow>
-            </div>
-            {/* Frame thumbnails */}
-            <div className="shrink-0 mb-2">
-              <div className="font-bold mb-1" style={{ fontFamily: headerFont, color: headerFontColor, fontSize: 'clamp(14px, 2vw, 28px)' }}>
-                {t.frame}
-              </div>
-              {framesLoading ? (
-                <div className="text-sm rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-white/60 inline-block">Loading frames…</div>
-              ) : framesLoadError ? (
-                <button onClick={loadFrames} className="text-sm rounded-xl border border-yellow-400/30 bg-yellow-500/10 px-4 py-2 text-yellow-200">
-                  Tap to reload frames
-                </button>
-              ) : framesToShow.length === 0 ? (
-                <div className="text-sm rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-2 text-red-200 inline-block">No frames attached.</div>
-              ) : (
-                <PremiumScrollRow gap={10} activeKey={frameId}>
-                  {framesToShow.map((f) => renderFrameCard(f, "clamp(140px, 18vh, 240px)"))}
-                </PremiumScrollRow>
-              )}
-            </div>
-            {/* Background color chips */}
-            {activeFrame?.useBgColor && Array.isArray(activeFrame?.bgHexes) && activeFrame.bgHexes.length > 0 && (
-              <div className="shrink-0 mb-3">
-                <div className="font-bold mb-2" style={{ fontFamily: headerFont, color: headerFontColor, fontSize: 'clamp(14px, 2vw, 28px)' }}>Background</div>
-                <div className="flex gap-3 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
-                  {activeFrame.bgHexes.map((hex) => {
-                    const isActive = pickedBgHex === hex;
-                    return (
-                      <button key={hex} type="button" onClick={() => setPickedBgHex(hex)} title={hex}
-                        className="shrink-0 w-10 h-10 rounded-full transition-all flex items-center justify-center"
-                        style={{ backgroundColor: hex, border: `3px solid ${isActive ? buttonBgColor : "rgba(255,255,255,0.22)"}`, transform: isActive ? "scale(1.15)" : "scale(1)" }}
-                      >
-                        {isActive && <span className="text-white text-sm font-bold" style={{ textShadow: '0 1px 2px rgba(0,0,0,0.5)' }}>✓</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            {/* Quantity compact row */}
-            {allowExtraCopies && (
-              <div className="shrink-0 mb-2">
-                <div className="flex items-center justify-between rounded-2xl px-4 py-3"
-                  style={{ backgroundColor: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.14)" }}
+        // The guest's own photo for the tone swatches (the first slot's shot).
+        const swatchPhoto = (() => {
+          const s = template?.slots?.find((sl) => !sl.sourceSlotId) ?? template?.slots?.[0];
+          const i = Number(s?.photoIndex);
+          return s?.photoUrl ?? (Number.isFinite(i) ? photos[i] : photos[0]) ?? null;
+        })();
+        const swatchFilter = (opt) => (opt?.spec?.css ?? TONE_FILTERS[opt.id] ?? "none");
+
+        const layoutKey = normalizedLayout; // "4x6" | "2x6" | "6x4" | "6x2"
+        const aspectStyle = {
+          aspectRatio: layoutKey === "2x6" ? "2 / 6" : layoutKey === "6x4" ? "6 / 4" : layoutKey === "6x2" ? "6 / 2" : "4 / 6",
+        };
+        const isStrip = layoutKey === "2x6" || layoutKey === "6x2";
+        const tall = layoutKey === "4x6" || layoutKey === "2x6";
+        // Sized to the stage: tall prints by height, wide prints by width.
+        const boxClass = isPortrait
+          ? (tall ? "h-[42vh] w-auto" : "w-[74vw]")
+          : (tall ? "h-[64vh] w-auto" : layoutKey === "6x2" ? "w-[44vw]" : "w-[46vw]");
+
+        // Canvas renderer (slots → preview)
+        const Canvas = (
+          <div className="relative w-full h-full">
+            {template.slots.map((slot) => {
+              // Clone slots show the same photo as their source slot
+              const photoSource = slot?.sourceSlotId
+                ? (template.slots.find(s => s.id === slot.sourceSlotId) ?? slot)
+                : slot;
+              const photoIndex = Number(photoSource?.photoIndex);
+              // Prefer photoUrl (set by TemplateSelectionScreen) so the preview
+              // always works even if the photos[] array is out of sync with the index.
+              const src = photoSource?.photoUrl
+                ?? (Number.isFinite(photoIndex) ? photos[photoIndex] : null);
+              return (
+                <div
+                  key={slot.id}
+                  className="absolute overflow-hidden"
+                  style={{
+                    left: `${slot.x * 100}%`,
+                    top: `${slot.y * 100}%`,
+                    width: `${slot.w * 100}%`,
+                    height: `${slot.h * 100}%`,
+                    transform: `rotate(${slot.rotation || 0}deg)`,
+                  }}
                 >
-                  <div>
-                    <div className="font-bold" style={{ color: headerFontColor, fontSize: 'clamp(12px, 1.6vw, 22px)' }}>Print quantity</div>
-                    <div className="text-xs opacity-80" style={{ color: generalFontColor }}>+{formatMoney(unitPrice, currency)} per extra</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button onClick={decQty} className="w-8 h-8 rounded-full bg-white text-black font-bold text-base flex items-center justify-center">−</button>
-                    <span className="w-8 text-center font-bold" style={{ color: headerFontColor, fontSize: 'clamp(14px, 1.8vw, 24px)' }}>{quantity}</span>
-                    <button onClick={incQty} className="w-8 h-8 rounded-full bg-white text-black font-bold text-base flex items-center justify-center">+</button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          /* ── Landscape: scrollable grid layout ── */
-          <div className="flex-1 min-h-0 overflow-y-auto light-scroll px-8 pt-4 pb-4">
-            {/* Tone */}
-            <div className="mb-8">
-              <div className="mb-3" style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}>{t.tone}</div>
-              <PremiumScrollRow gap={10} rows={2} activeKey={tone}>
-                {toneEffectsToShow.map((f) => {
-                  const isActive = tone === f.id;
-                  const label = f.label[String(langCode).toLowerCase().startsWith("tl") ? "tl" : "en"];
-                  return (
-                    <button key={f.id} type="button" data-active={isActive} onClick={() => setTone(f.id)}
-                      className="shrink-0 relative min-h-[60px] rounded-[24px] px-5 py-3 text-left transition-colors duration-200"
-                      style={{ scrollSnapAlign: "start", width: "clamp(150px, 13vw, 210px)", fontFamily: buttonFont, backgroundColor: isActive ? "rgba(17,17,17,0.88)" : "rgba(255,255,255,0.06)", color: isActive ? "#ffffff" : generalFontColor, border: `1px solid ${isActive ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.22)"}` }}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="text-lg font-bold leading-tight">{label}</div>
-                        <div className="shrink-0 w-4 h-4 rounded-full mt-1" style={{ backgroundColor: isActive ? "#ffffff" : "transparent", border: `2px solid ${isActive ? "#ffffff" : "rgba(255,255,255,0.35)"}` }} />
-                      </div>
-                    </button>
-                  );
-                })}
-              </PremiumScrollRow>
-            </div>
-            {/* Frame */}
-            <div className="mb-8">
-              <div className="mb-3" style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}>{t.frame}</div>
-              {framesLoading ? (
-                <div className="rounded-[28px] border border-white/20 bg-white/10 px-5 py-4 text-sm text-white/60">Loading frames…</div>
-              ) : framesLoadError ? (
-                <button onClick={loadFrames} className="w-full rounded-[28px] border border-yellow-400/30 bg-yellow-500/10 px-5 py-4 text-sm text-yellow-200 text-left">
-                  Failed to load frames — tap to retry →
-                </button>
-              ) : framesToShow.length === 0 ? (
-                <div className="rounded-[28px] border border-red-400/30 bg-red-500/10 px-5 py-4 text-sm text-red-200">No frames are attached to this template yet.</div>
-              ) : (
-                <PremiumScrollRow gap={14} activeKey={frameId}>
-                  {framesToShow.map((f) => renderFrameCard(f, "clamp(200px, 30vh, 360px)"))}
-                </PremiumScrollRow>
-              )}
-            </div>
-            {/* Background Color */}
-            {activeFrame?.useBgColor && Array.isArray(activeFrame?.bgHexes) && activeFrame.bgHexes.length > 0 && (
-              <div className="mb-10">
-                <div className="mb-3" style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}>Background Color</div>
-                <div className="flex flex-wrap gap-4">
-                  {activeFrame.bgHexes.map((hex) => {
-                    const isActive = pickedBgHex === hex;
-                    return (
-                      <button key={hex} type="button" onClick={() => setPickedBgHex(hex)} title={hex}
-                        className="relative w-16 h-16 rounded-[20px] transition-all duration-200"
-                        style={{ backgroundColor: hex, border: `3px solid ${isActive ? buttonBgColor : "rgba(255,255,255,0.22)"}`, boxShadow: isActive ? `0 0 0 3px ${theme.lineStrong}` : "none" }}
-                      >
-                        {isActive && <div className="absolute inset-0 flex items-center justify-center text-white text-lg font-bold">✓</div>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            {/* Quantity */}
-            {allowExtraCopies && (
-              <div className="mb-8">
-                <div className="px-6 py-5" style={panelStyle(theme)}>
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <div className="text-2xl font-bold" style={{ color: headerFontColor }}>Print quantity</div>
-                      <div className="text-sm mt-1 opacity-80" style={{ color: generalFontColor }}>First print is already paid. Additional <strong>{formatMoney(unitPrice, currency)}</strong> for each extra copy.</div>
-                    </div>
-                    <div className="flex items-center gap-2 rounded-full px-2 py-2" style={{ backgroundColor: "#ffffff", border: `1px solid ${theme.line}` }}>
-                      <button onClick={decQty} className="w-11 h-11 rounded-full text-xl font-bold text-black transition">−</button>
-                      <div className="min-w-[52px] text-center text-black font-bold text-lg">{quantity}</div>
-                      <button onClick={incQty} className="w-11 h-11 rounded-full text-xl font-bold text-black transition">+</button>
-                    </div>
-                  </div>
-                  {quantity > 1 && (
-                    <div className="mt-4 pt-4 border-t border-white/10 flex items-center justify-between text-sm">
-                      <span style={{ color: generalFontColor }}>Additional fee</span>
-                      <span className="font-bold" style={{ color: headerFontColor }}>{formatMoney(additionalFee, currency)}</span>
+                  {src ? (
+                    <img
+                      src={previewSrcFor(src)}
+                      className="w-full h-full object-cover"
+                      alt=""
+                      draggable={false}
+                      style={{ filter: toneFilter }}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-xs text-gray-300">
+                      <PreviewTile src={src} filter={toneFilter} transform={slot?.transform} />
                     </div>
                   )}
                 </div>
-              </div>
+              );
+            })}
+          </div>
+        );
+
+        // Overlay img for the active frame
+        const OverlayImg = (() => {
+          if (!activeFrame || activeFrame.kind !== "custom-overlay") return null;
+          const ovSrc =
+            activeFrame.overlay?.[layoutKey] ||
+            (layoutKey === "2x6" ? activeFrame.overlay?.["4x6"] : null) ||
+            (layoutKey === "6x2" ? activeFrame.overlay?.["6x4"] : null) ||
+            activeFrame.overlay?.["4x6"] ||
+            activeFrame.overlay?.["2x6"] ||
+            activeFrame.overlay?.["6x4"] ||
+            activeFrame.overlay?.["6x2"];
+          return ovSrc ? (
+            <img
+              src={ovSrc}
+              alt=""
+              draggable={false}
+              className="absolute inset-0 w-full h-full object-content pointer-events-none"
+              style={{ zIndex: 5 }}
+            />
+          ) : null;
+        })();
+
+        // Preview background from activeFrame + the user's pick (single color, no gradient)
+        const previewBg = (() => {
+          if (activeFrame?.useBgColor) {
+            const single = pickedBgHex || activeFrame?.selectedColor || activeFrame?.bgHexes?.[0];
+            if (single) return { backgroundColor: single };
+          }
+          return { backgroundColor: activeFrame?.color || "#ffffff" };
+        })();
+
+        const sheet = (key) => (
+          <div
+            key={key}
+            className={`relative ${boxClass}`}
+            style={{ ...aspectStyle, ...previewBg, boxShadow: "0 18px 50px rgba(0,0,0,0.28)", borderRadius: 4, overflow: "hidden" }}
+          >
+            {Canvas}
+            {OverlayImg}
+            {designOverlay && (
+              <img src={designOverlay} alt="" draggable={false} className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 6, objectFit: "fill" }} />
             )}
           </div>
-        )}
+        );
+        // Strips print two to a sheet: tall strips side by side, wide ones stacked.
+        const print = !isStrip ? sheet("a") : (
+          <div className={`flex ${layoutKey === "2x6" ? "flex-row" : "flex-col"} items-center justify-center gap-4`}>
+            {sheet("a")}{sheet("b")}
+          </div>
+        );
 
-        {/* Action — pinned at the bottom of the controls column */}
-        <div
-          className={`shrink-0 ${isPortrait ? "" : "py-4 px-8"}`}
-          style={isPortrait ? { padding: '1vh 4vw 2vh' } : undefined}
-        >
-          <BoothButton
-            theme={theme}
-            size="lg"
-            fullWidth
-            loading={isPreparing}
-            onClick={() => handlePrimaryAction(false)}
+        const arrow = (dir) => (
+          <button
+            type="button"
+            onClick={() => goFrame(dir)}
+            aria-label={dir < 0 ? t.prevFrame : t.nextFrame}
+            className="shrink-0 flex items-center justify-center rounded-full transition-transform active:scale-95"
+            style={{ width: "clamp(52px, 5vw, 76px)", height: "clamp(52px, 5vw, 76px)", backgroundColor: theme.surface, border: `1px solid ${theme.line}`, color: theme.text }}
           >
-            <span>
-              {isPreparing
-                ? "Preparing…"
-                : allowExtraCopies && quantity > 1 && additionalFee > 0
-                  ? `Pay (${formatMoney(additionalFee, currency)}) to Print`
-                  : "Print"}
-            </span>
-            {!isPreparing && <span aria-hidden="true">→</span>}
-          </BoothButton>
-          {error && <div className="mt-2 text-sm" style={{ color: "#f87171" }}>{error}</div>}
-        </div>
-      </div>
+            <svg viewBox="0 0 24 24" className="w-1/2 h-1/2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d={dir < 0 ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} />
+            </svg>
+          </button>
+        );
 
-      {/* RIGHT: print preview — portrait: top fixed height, landscape: right column 50% */}
-      <div
-        className={isPortrait
-          ? "shrink-0 flex items-center justify-center overflow-hidden"
-          : "col-span-1 h-full overflow-y-auto light-scroll px-8 pt-4 pb-8"
-        }
-        style={isPortrait ? { padding: '1vh 4vw', order: 1, height: '55vh' } : undefined}
-      >
+        return (
+          <div className={`flex-1 min-h-0 ${isPortrait ? "flex flex-col" : "grid grid-cols-[minmax(0,1.5fr)_minmax(340px,1fr)] gap-2"}`}>
+            {/* Stage: the print, with frames changed by swipe or the arrows */}
+            <section
+              className="min-h-0 min-w-0 flex flex-col"
+              style={isPortrait ? { height: "58vh" } : undefined}
+              aria-label={t.frame}
+            >
+              <div
+                className="flex-1 min-h-0 flex items-center justify-center gap-[3vw] select-none"
+                style={{ touchAction: "pan-y" }}
+                onPointerDown={onStageDown}
+                onPointerUp={onStageUp}
+                onPointerCancel={() => { swipeRef.current = null; }}
+              >
+                {canSwitchFrames && arrow(-1)}
+                <motion.div
+                  key={`${frameId}`}
+                  initial={{ opacity: 0.35, x: frameDir * 28 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.22, ease: "easeOut" }}
+                  className="min-h-0 flex items-center justify-center"
+                >
+                  {print}
+                </motion.div>
+                {canSwitchFrames && arrow(1)}
+              </div>
 
-        {(() => {
-          const layoutKey = normalizedLayout; // "4x6" | "2x6" | "6x4" | "6x2"
-
-          const aspectStyle = {
-            aspectRatio:
-              layoutKey === "2x6" ? "2 / 6" :
-                layoutKey === "6x4" ? "6 / 4" :
-                  layoutKey === "6x2" ? "6 / 2" :
-                    "4 / 6",
-          };
-
-          const isStrip = layoutKey === "2x6" || layoutKey === "6x2";
-
-          // Width constraints per layout — smaller on tablet to avoid overflow
-          const boxClass = (() => {
-            if (isPortrait) {
-              switch (layoutKey) {
-                case "2x6": return "h-[50vh] w-auto";
-                case "6x2": return "w-[60vw]";
-                case "6x4": return "w-[60vw]";
-                default:    return "h-[50vh] w-auto";
-              }
-            }
-            if (isTablet) {
-              switch (layoutKey) {
-                case "2x6": return "w-full max-w-[200px]";
-                case "6x2": return "w-full max-w-[440px]";
-                case "6x4": return "w-full max-w-[440px]";
-                default:    return "w-full max-w-[520px]";
-              }
-            }
-            switch (layoutKey) {
-              case "2x6": return "flex-none h-[75vh]";
-              case "6x2": return "flex-none w-[43vw]";
-              case "6x4": return "flex-none w-[43vw]";
-              default:    return "flex-none h-[75vh]";
-            }
-          })();
-
-          // Canvas renderer (slots → preview)
-          const Canvas = (
-            <div className="relative w-full h-full">
-              {template.slots.map((slot) => {
-                // Clone slots show the same photo as their source slot
-                const photoSource = slot?.sourceSlotId
-                  ? (template.slots.find(s => s.id === slot.sourceSlotId) ?? slot)
-                  : slot;
-                const photoIndex = Number(photoSource?.photoIndex);
-                // Prefer photoUrl (set by TemplateSelectionScreen) so the preview
-                // always works even if the photos[] array is out of sync with the index.
-                const src = photoSource?.photoUrl
-                  ?? (Number.isFinite(photoIndex) ? photos[photoIndex] : null);
-                return (
-                  <div
-                    key={slot.id}
-                    className="absolute overflow-hidden"
-                    style={{
-                      left: `${slot.x * 100}%`,
-                      top: `${slot.y * 100}%`,
-                      width: `${slot.w * 100}%`,
-                      height: `${slot.h * 100}%`,
-                      transform: `rotate(${slot.rotation || 0}deg)`,
-                    }}
-                  >
-                    {src ? (
-                      <img
-                        src={previewSrcFor(src)}
-                        className="w-full h-full object-cover"
-                        alt=""
-                        style={{ filter: toneFilter }}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs text-gray-300">
-                        <PreviewTile src={src} filter={toneFilter} transform={slot?.transform} />
+              {/* Which frame, and how many there are */}
+              <div className="shrink-0 flex flex-col items-center gap-2 pt-3 pb-2" style={{ minHeight: 64 }}>
+                {framesLoading ? (
+                  <span style={{ ...TYPE.caption, color: theme.muted }}>Loading frames…</span>
+                ) : framesLoadError ? (
+                  <button type="button" onClick={loadFrames} style={{ ...TYPE.caption, color: theme.text, textDecoration: "underline" }}>
+                    Frames didn't load. Tap to try again.
+                  </button>
+                ) : framesToShow.length > 0 ? (
+                  <>
+                    <div style={{ ...TYPE.body, fontFamily: headerFont, color: headerFontColor, fontWeight: 700 }}>
+                      {frameName(framesToShow[frameIndex])}
+                    </div>
+                    {canSwitchFrames && (
+                      <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-1.5" role="tablist" aria-label={t.frame}>
+                          {framesToShow.map((f, i) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={i === frameIndex}
+                              aria-label={frameName(f)}
+                              onClick={() => { setFrameDir(i > frameIndex ? 1 : -1); setFrameId(f.id); }}
+                              className="rounded-full transition-all"
+                              style={{ height: 8, width: i === frameIndex ? 24 : 8, backgroundColor: i === frameIndex ? theme.accent : theme.line }}
+                            />
+                          ))}
+                        </div>
+                        <span style={{ ...TYPE.caption, color: theme.muted }}>{t.frameHint}</span>
                       </div>
                     )}
-                  </div>
-                );
-              })}
-            </div>
-          );
+                  </>
+                ) : null}
+              </div>
+            </section>
 
-          // Helper to render overlay img for the active frame
-          const OverlayImg = (() => {
-            if (!activeFrame || activeFrame.kind !== "custom-overlay") return null;
-            const ovSrc =
-              activeFrame.overlay?.[layoutKey] ||
-              (layoutKey === "2x6" ? activeFrame.overlay?.["4x6"] : null) ||
-              (layoutKey === "6x2" ? activeFrame.overlay?.["6x4"] : null) ||
-              activeFrame.overlay?.["4x6"] ||
-              activeFrame.overlay?.["2x6"] ||
-              activeFrame.overlay?.["6x4"] ||
-              activeFrame.overlay?.["6x2"];
-            return ovSrc ? (
-              <img
-                src={ovSrc}
-                alt=""
-                className="absolute inset-0 w-full h-full object-content pointer-events-none"
-                style={{ zIndex: 5 }}
-              />
-            ) : null;
-          })();
-
-          // Decide preview background from activeFrame + the user's pick (single color, no gradient)
-          function previewBgCssFromFrame(frame, picked, fallbackHex) {
-            if (frame?.useBgColor) {
-              const single = picked || frame?.selectedColor || frame?.bgHexes?.[0];
-              if (single) {
-                return { backgroundColor: single };
-              }
-            }
-            // Fallback to style color (static FRAMES color)
-            return { backgroundColor: frame?.color || fallbackHex || "#ffffff" };
-          }
-
-          // Non-strip layouts → single preview
-          if (!isStrip) {
-            return (
-              <div className="min-h-full flex items-center justify-center gap-6">
+            {/* Panel: tone swatches, background colour, copies, Print */}
+            <section
+              className="min-h-0 min-w-0 flex flex-col"
+              style={isPortrait ? { flex: 1 } : { borderLeft: `1px solid ${theme.line}` }}
+            >
+              <div className={`flex-1 min-h-0 ${isPortrait ? "px-[4vw] pt-2" : "overflow-y-auto light-scroll px-7 pt-2"}`}>
+                <h2 className="mb-3" style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}>{t.tone}</h2>
                 <div
-                  className={`relative ${boxClass}`}
-                  style={{
-                    ...aspectStyle,
-                    ...previewBgCssFromFrame(activeFrame, pickedBgHex, "#ffffff"),
-                  border: `1px solid ${theme.line}`,
-                  }}
+                  className={isPortrait ? "flex gap-3 overflow-x-auto pb-2" : "grid grid-cols-3 gap-x-3 gap-y-4 pb-4"}
+                  style={isPortrait ? { scrollbarWidth: "none", scrollSnapType: "x proximity" } : undefined}
+                  role="radiogroup"
+                  aria-label={t.tone}
                 >
-                  {Canvas}
-                  {OverlayImg}
+                  {toneEffectsToShow.map((opt) => {
+                    const isActive = tone === opt.id;
+                    const label = opt.label?.[isTl ? "tl" : "en"] ?? opt.label?.en ?? opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isActive}
+                        onClick={() => setTone(opt.id)}
+                        className="flex flex-col items-center gap-1.5 text-center"
+                        style={{ scrollSnapAlign: "start", width: isPortrait ? "clamp(84px, 20vw, 140px)" : undefined, flexShrink: 0, fontFamily: buttonFont }}
+                      >
+                        <span
+                          className="relative block w-full overflow-hidden"
+                          style={{
+                            aspectRatio: "1 / 1",
+                            borderRadius: 16,
+                            outline: `3px solid ${isActive ? theme.accent : "transparent"}`,
+                            outlineOffset: 2,
+                            border: `1px solid ${theme.line}`,
+                            backgroundColor: theme.surface,
+                          }}
+                        >
+                          {swatchPhoto && (
+                            <img src={swatchPhoto} alt="" draggable={false} className="absolute inset-0 w-full h-full object-cover" style={{ filter: swatchFilter(opt) }} />
+                          )}
+                          {isActive && (
+                            <span
+                              className="absolute flex items-center justify-center rounded-full font-bold"
+                              style={{ right: 6, bottom: 6, width: 24, height: 24, fontSize: 13, backgroundColor: theme.accent, color: theme.accentText }}
+                              aria-hidden="true"
+                            >
+                              ✓
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          className="w-full truncate"
+                          style={{ ...TYPE.caption, fontWeight: isActive ? 700 : 500, color: isActive ? theme.text : theme.muted }}
+                        >
+                          {label}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-            );
-          }
 
-          // Strip layouts duplicate:
-          // - 2x6 (tall): side-by-side
-          // - 6x2 (wide): stacked vertically
-          if (layoutKey === "2x6") {
-            return (
-              <div className="min-h-full flex items-center justify-center gap-6">
-                <div className={`relative ${boxClass}`} style={{
-                  ...aspectStyle,
-                  ...previewBgCssFromFrame(activeFrame, pickedBgHex, "#ffffff"),
-                  border: `1px solid ${theme.line}`,
-                }}>
-                  {Canvas}
-                  {OverlayImg}
-                </div>
-                <div className={`relative ${boxClass}`} style={{
-                  ...aspectStyle,
-                  ...previewBgCssFromFrame(activeFrame, pickedBgHex, "#ffffff"),
-                  border: `1px solid ${theme.line}`,
-                }}>
-                  {Canvas}
-                  {OverlayImg}
-                </div>
+                {/* Background colour for frames that use one */}
+                {activeFrame?.useBgColor && Array.isArray(activeFrame?.bgHexes) && activeFrame.bgHexes.length > 0 && (
+                  <div className="mt-2 mb-4">
+                    <h3 className="mb-2" style={{ ...TYPE.body, fontWeight: 700, color: headerFontColor }}>{t.background}</h3>
+                    <div className="flex flex-wrap gap-3">
+                      {activeFrame.bgHexes.map((hex) => {
+                        const isActive = pickedBgHex === hex;
+                        return (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => setPickedBgHex(hex)}
+                            aria-label={hex}
+                            aria-pressed={isActive}
+                            className="rounded-full transition-transform"
+                            style={{ width: 48, height: 48, backgroundColor: hex, border: `1px solid ${theme.line}`, outline: `3px solid ${isActive ? theme.accent : "transparent"}`, outlineOffset: 2 }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
-            );
-          }
 
-          // 6x2 → stack one above the other (natural for landscape strip)
-          return (
-            <div className="min-h-full flex flex-col items-center justify-center gap-6">
-              <div className={`relative ${boxClass}`} style={{
-                ...aspectStyle,
-                ...previewBgCssFromFrame(activeFrame, pickedBgHex, "#ffffff"),
-                  border: `1px solid ${theme.line}`,
-              }}>
-                {Canvas}
-                {OverlayImg}
+              {/* Copies and Print, always in reach */}
+              <div className={`shrink-0 ${isPortrait ? "px-[4vw] pb-[2vh] pt-3" : "px-7 pb-5 pt-4"}`} style={{ borderTop: `1px solid ${theme.line}` }}>
+                {allowExtraCopies && (
+                  <div className="mb-3 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div style={{ ...TYPE.body, fontWeight: 700, color: headerFontColor }}>{t.copies}</div>
+                      <div style={{ ...TYPE.caption, color: theme.muted }}>
+                        {t.firstIncluded} {formatMoney(unitPrice, currency)} {t.eachExtra}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1 rounded-full p-1" style={{ border: `1px solid ${theme.line}`, backgroundColor: theme.surface }}>
+                      <button type="button" onClick={decQty} aria-label="−" disabled={quantity <= 1}
+                        className="flex items-center justify-center rounded-full font-bold disabled:opacity-30"
+                        style={{ width: 48, height: 48, fontSize: 22, color: theme.text }}>−</button>
+                      <span className="text-center font-bold tabular-nums" style={{ minWidth: 36, fontSize: 22, color: theme.text }} aria-live="polite">{quantity}</span>
+                      <button type="button" onClick={incQty} aria-label="+" disabled={quantity >= 10}
+                        className="flex items-center justify-center rounded-full font-bold disabled:opacity-30"
+                        style={{ width: 48, height: 48, fontSize: 22, color: theme.text }}>+</button>
+                    </div>
+                  </div>
+                )}
+                <BoothButton
+                  theme={theme}
+                  size="lg"
+                  fullWidth
+                  loading={isPreparing}
+                  onClick={() => handlePrimaryAction(false)}
+                >
+                  <span>
+                    {isPreparing
+                      ? "Preparing…"
+                      : allowExtraCopies && quantity > 1 && additionalFee > 0
+                        ? `Pay (${formatMoney(additionalFee, currency)}) to Print`
+                        : "Print"}
+                  </span>
+                  {!isPreparing && <span aria-hidden="true">→</span>}
+                </BoothButton>
+                {error && <div className="mt-2 text-sm" style={{ color: "#f87171" }}>{error}</div>}
               </div>
-              <div className={`relative ${boxClass}`} style={{
-                ...aspectStyle,
-                ...previewBgCssFromFrame(activeFrame, pickedBgHex, "#ffffff"),
-                  border: `1px solid ${theme.line}`,
-              }}>
-                {Canvas}
-                {OverlayImg}
-              </div>
-            </div>
-          );
-        })()}
-      </div>
-
-      </div>{/* ── end body ── */}
+            </section>
+          </div>
+        );
+      })()}
 
       {/* ---------------- Extra copies invoice + payment popup ---------------- */}
       {popupOpen && (
@@ -2410,8 +2349,17 @@ export default function FrameFilterScreen({
               </div>
             )}
 
+            {/* Gateway set up for a currency it can't take, and no cash */}
+            {!hasCashProvider && gatewayConfigured && !gatewayCurrencyMatch && (
+              <div className="flex flex-col items-center gap-3 py-2 text-center" role="alert">
+                <p className="text-sm" style={{ color: theme.text }}>Extra copies can&apos;t be paid for right now. Please ask the booth staff for help.</p>
+                <p className="text-xs" style={{ color: theme.muted }}>{gatewayLabel} can&apos;t take payments in {currency}.</p>
+                <BoothButton theme={theme} variant="secondary" fullWidth onClick={closePopup}>Close</BoothButton>
+              </div>
+            )}
+
             {/* No provider configured fallback */}
-            {!hasCashProvider && !hasGatewayProvider && (
+            {!hasCashProvider && !hasGatewayProvider && !(gatewayConfigured && !gatewayCurrencyMatch) && (
               <div className="flex flex-col items-center gap-3 py-2">
                 <p className="text-sm" style={{ color: theme.muted }}>No payment providers are configured. You can proceed directly.</p>
                 <BoothButton theme={theme} fullWidth loading={isProcessingPayment} onClick={() => confirmAndProceedFromPopup()}>
@@ -2435,265 +2383,6 @@ export default function FrameFilterScreen({
         </div>
       )}
     </div >
-  );
-}
-
-/* ---------- Premium horizontal scroller ---------- */
-// The tone and frame rows. Smooth and snapping; the edges fade only where there
-// is more to scroll; the selected item is brought into view; and a mouse or
-// trackpad can drag with momentum (touch screens scroll natively). A drag never
-// counts as a tap on the item under the pointer.
-// rows > 1 lays items out top-to-bottom in that many rows, still scrolling sideways.
-function PremiumScrollRow({ children, gap = 12, activeKey = null, rows = 1, padding = "4px 2px 6px" }) {
-  const ref = useRef(null);
-  const [edges, setEdges] = useState({ start: true, end: true });
-  const drag = useRef({ active: false, moved: false, startX: 0, startScroll: 0, lastX: 0, lastT: 0, velocity: 0, raf: 0 });
-  const itemCount = React.Children.count(children);
-
-  const updateEdges = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    const next = { start: el.scrollLeft <= 2, end: el.scrollLeft >= max - 2 };
-    setEdges((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
-  }, []);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    updateEdges();
-    const observer = new ResizeObserver(updateEdges);
-    observer.observe(el);
-    const dragState = drag.current;
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(dragState.raf);
-    };
-  }, [updateEdges, itemCount]);
-
-  // Centre the selected item whenever the selection changes.
-  useEffect(() => {
-    const el = ref.current;
-    const item = el?.querySelector('[data-active="true"]');
-    if (!el || !item) return;
-    const target = item.offsetLeft - (el.clientWidth - item.offsetWidth) / 2;
-    el.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
-  }, [activeKey, itemCount]);
-
-  const onPointerDown = (e) => {
-    if (e.pointerType !== "mouse" || e.button !== 0) return;
-    const el = ref.current;
-    const d = drag.current;
-    cancelAnimationFrame(d.raf);
-    Object.assign(d, {
-      active: true, moved: false, startX: e.clientX, startScroll: el.scrollLeft,
-      lastX: e.clientX, lastT: performance.now(), velocity: 0,
-    });
-  };
-
-  const onPointerMove = (e) => {
-    const d = drag.current;
-    if (!d.active) return;
-    const el = ref.current;
-    const dx = e.clientX - d.startX;
-    if (!d.moved && Math.abs(dx) > 6) {
-      d.moved = true;
-      // Snapping and smooth scrolling would fight the hand while dragging.
-      el.style.scrollSnapType = "none";
-      el.style.scrollBehavior = "auto";
-    }
-    if (!d.moved) return;
-    el.scrollLeft = d.startScroll - dx;
-    const now = performance.now();
-    d.velocity = (d.lastX - e.clientX) / Math.max(1, now - d.lastT);
-    d.lastX = e.clientX;
-    d.lastT = now;
-  };
-
-  const endDrag = () => {
-    const d = drag.current;
-    if (!d.active) return;
-    d.active = false;
-    const el = ref.current;
-    if (!d.moved || !el) return;
-    let v = d.velocity * 16; // px per frame
-    const glide = () => {
-      v *= 0.94;
-      if (Math.abs(v) < 0.5) {
-        el.style.scrollSnapType = "";
-        el.style.scrollBehavior = "";
-        return;
-      }
-      el.scrollLeft += v;
-      d.raf = requestAnimationFrame(glide);
-    };
-    d.raf = requestAnimationFrame(glide);
-  };
-
-  const onClickCapture = (e) => {
-    if (!drag.current.moved) return;
-    e.preventDefault();
-    e.stopPropagation();
-    drag.current.moved = false;
-  };
-
-  const fade = 44;
-  const mask = `linear-gradient(to right, ${edges.start ? "#000 0" : `transparent 0, #000 ${fade}px`}, ${edges.end ? "#000 100%" : `#000 calc(100% - ${fade}px), transparent 100%`})`;
-
-  const scrollByPage = (direction) => {
-    const el = ref.current;
-    if (el) el.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: "smooth" });
-  };
-
-  // Arrows appear only on a side that has more to see, so guests can tell the
-  // row scrolls; they also scroll it for anyone who does not swipe.
-  const arrow = (direction) => (
-    <button
-      type="button"
-      aria-label={direction < 0 ? "Scroll left" : "Scroll right"}
-      onClick={() => scrollByPage(direction)}
-      style={{
-        position: "absolute",
-        top: "50%",
-        [direction < 0 ? "left" : "right"]: 0,
-        transform: "translateY(-50%)",
-        zIndex: 2,
-        // A bare, thin chevron; the button stays a comfortable size to tap.
-        width: 32,
-        height: 44,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "none",
-        border: "none",
-        padding: 0,
-        color: "rgba(255,255,255,0.7)",
-        filter: "drop-shadow(0 0 2px rgba(0,0,0,0.35))",
-        cursor: "pointer",
-      }}
-    >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d={direction < 0 ? "M15 18l-6-6 6-6" : "M9 6l6 6-6 6"} />
-      </svg>
-    </button>
-  );
-
-  return (
-    <div style={{ position: "relative", minWidth: 0 }}>
-    {!edges.start && arrow(-1)}
-    {!edges.end && arrow(1)}
-    <div
-      ref={ref}
-      onScroll={updateEdges}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onPointerLeave={endDrag}
-      onClickCapture={onClickCapture}
-      style={{
-        position: "relative",
-        ...(rows > 1
-          ? { display: "grid", gridTemplateRows: `repeat(${rows}, auto)`, gridAutoFlow: "column", gridAutoColumns: "max-content" }
-          : { display: "flex", alignItems: "stretch" }),
-        gap,
-        padding,
-        overflowX: "auto",
-        overflowY: "hidden",
-        scrollSnapType: "x proximity",
-        scrollPaddingInline: 16,
-        scrollBehavior: "smooth",
-        scrollbarWidth: "none",
-        overscrollBehaviorX: "contain",
-        WebkitOverflowScrolling: "touch",
-        maskImage: mask,
-        WebkitMaskImage: mask,
-        cursor: "grab",
-      }}
-    >
-      {children}
-    </div>
-    </div>
-  );
-}
-
-/* ---------- Frame thumbnail ---------- */
-// A small version of the real print: the guest's own photos, in the chosen
-// tone, under the frame, so guests can compare frames at a glance.
-const THUMB_ASPECT = { "4x6": 2 / 3, "2x6": 1 / 3, "6x4": 3 / 2, "6x2": 3 };
-
-function frameOverlaySrc(frame, layoutKey) {
-  const overlay = frame?.overlay;
-  if (!overlay) return null;
-  return (
-    overlay[layoutKey] ||
-    (layoutKey === "2x6" ? overlay["4x6"] : null) ||
-    (layoutKey === "6x2" ? overlay["6x4"] : null) ||
-    overlay["4x6"] || overlay["2x6"] || overlay["6x4"] || overlay["6x2"] || null
-  );
-}
-
-function FrameThumb({ frame, layoutKey, slots = [], photoSrcFor, filter = "none", height }) {
-  const aspect = THUMB_ASPECT[layoutKey] ?? 2 / 3;
-  const style = FRAMES.find((f) => f.id === frame?.styleId) ?? null;
-  const background = frame?.selectedColor || frame?.bgHexes?.[0] || style?.color || "#ffffff";
-  const overlay = frame?.kind === "custom-overlay" ? frameOverlaySrc(frame, layoutKey) : null;
-
-  return (
-    <div
-      style={{
-        position: "relative",
-        // Always the print's exact proportions. A fixed height with a width cap
-        // squeezed landscape layouts (6x4, 6x2) into the wrong shape, so their
-        // frames and photos no longer matched the preview. Wide layouts now
-        // shrink to the width limit and get shorter instead.
-        width: `min(480px, 40vw, calc(${height} * ${aspect}))`,
-        aspectRatio: String(aspect),
-        overflow: "hidden",
-        borderRadius: 10,
-        backgroundColor: background,
-        border: style && !overlay
-          ? `${Math.max(1, Math.round((style.borderWidth || 2) / 2))}px solid ${style.border}`
-          : "1px solid rgba(255,255,255,0.18)",
-        boxSizing: "border-box",
-      }}
-    >
-      {slots.map((slot, i) => {
-        const src = photoSrcFor?.(slot);
-        return (
-          <div
-            key={slot.id ?? i}
-            style={{
-              position: "absolute",
-              left: `${slot.x * 100}%`,
-              top: `${slot.y * 100}%`,
-              width: `${slot.w * 100}%`,
-              height: `${slot.h * 100}%`,
-              transform: `rotate(${slot.rotation || 0}deg)`,
-              overflow: "hidden",
-              backgroundColor: "rgba(0,0,0,0.08)",
-            }}
-          >
-            {src && (
-              <img
-                src={src}
-                alt=""
-                draggable={false}
-                style={{ width: "100%", height: "100%", objectFit: "cover", filter }}
-              />
-            )}
-          </div>
-        );
-      })}
-      {overlay && (
-        <img
-          src={overlay}
-          alt=""
-          draggable={false}
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "fill", pointerEvents: "none" }}
-        />
-      )}
-    </div>
   );
 }
 

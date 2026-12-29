@@ -100,13 +100,13 @@ export default function PlanCards({
       )}
 
       {showUpgrade && (
-        <Card className="border-indigo-100 bg-indigo-50/40">
+        <Card className="border-blue-100 bg-blue-50/40">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-sm font-medium text-gray-900">Studio Photuna Pro</div>
               <div className="mt-1 text-2xl">{selectedPlan.display}</div>
             </div>
-            <div className="inline-flex rounded-full border border-indigo-100 bg-white p-1">
+            <div className="inline-flex rounded-full border border-blue-100 bg-white p-1">
               {["monthly", "yearly"].map((cycle) => (
                 <button
                   key={cycle}
@@ -138,7 +138,7 @@ export default function PlanCards({
           <button
             type="button"
             onClick={() => selectedPlan.action?.()}
-            className="mt-3 w-full rounded-md bg-indigo-600 py-2 text-sm text-white hover:bg-indigo-700"
+            className="mt-3 w-full rounded-md bg-blue-600 py-2 text-sm text-white hover:bg-blue-700"
             style={{ backgroundColor: ACCENT }}
           >
             {selectedPlan.button}

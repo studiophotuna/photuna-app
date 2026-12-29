@@ -9,6 +9,7 @@ import {
 import { normalizeToFileUrl } from "../utils/mediaUrl";
 import OperatorPinPad from "../components/booth/OperatorPinPad";
 import { getOperatorPinHash } from "../utils/operatorPin";
+import { gatewaySupportsCurrency } from "../lib/gatewayCurrencies";
 
 /* ------------------------------- Helpers ------------------------------- */
 function getBridge() {
@@ -44,13 +45,17 @@ function loadGoogleFont(fontName) {
 export default function PaymentScreen({
   event = null,
   eventId = null,
-  appearance = {},
+  appearance: appearanceProp,
   onCancel = () => { },
   onNext = () => { },
   onBack = () => { },
   onSuccess = null,
   amountDue = 150,
+  nextStep = "PHOTO",      // from the guest flow: what comes after paying
+  prevStep = "TEMPLATE",   // and what Back returns to
 }) {
+  // The booth passes null until its global appearance has loaded.
+  const appearance = appearanceProp || {};
   const api = getBridge();
   const { isPortrait, isUnsupported } = useLayout();
 
@@ -160,34 +165,36 @@ export default function PaymentScreen({
 
   const currency = business?.pricing?.currency ?? globalSettings?.business?.pricing?.currency ?? "PHP";
 
-  const gatewayCurrencyMatch = (() => {
-    if (!activeGateway) return true;
-    const map = {
-      paymongo: ["PHP"],
-      xendit:   ["PHP"],
-      stripe:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "TRY", "SGD", "MYR", "THB", "JPY", "KRW", "INR", "HKD", "TWD", "CNY", "AUD", "CAD", "NZD"],
-      paypal:   ["USD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "HUF", "CZK", "MYR", "PHP", "SGD", "THB", "TWD", "JPY", "AUD", "CAD", "NZD", "HKD"],
-    };
-    const supported = map[activeGateway];
-    if (!supported) return true;
-    return supported.includes(String(currency).toUpperCase());
-  })();
+  const gatewayCurrencyMatch = gatewaySupportsCurrency(activeGateway, currency);
 
   /* ------------------------------- Language ------------------------------- */
   const langRaw = currentEvent?.settings?.language ?? globalSettings?.language ?? "en";
   const isTagalog =
-    ["tagalog", "tl", "filipino"].includes(String(langRaw).toLowerCase());
+    ["tagalog", "tl", "fil", "filipino"].includes(String(langRaw).toLowerCase());
 
   const t = {
     titleChoose: isTagalog ? "Piliin ang" : "Choose",
     titlePaymentOption: isTagalog ? "Paraan ng Bayad" : "Payment",
-    hintProceed: isTagalog
-      ? "Kapag kumpleto na ang bayad, tutuloy ka sa photo section."
-      : "Once your payment is complete, you'll move on to the photo section, where you'll have a set amount of time to capture your photos.",
+    // Says what really comes next, since operators can move payment in the flow.
+    hintProceed: nextStep === "TEMPLATE"
+      ? (isTagalog
+        ? "Kapag kumpleto na ang bayad, pipili ka ng template at saka kukuha ng mga litrato."
+        : "Once your payment is complete, you'll choose your template and then take your photos.")
+      : nextStep === "FRAME_FILTER"
+        ? (isTagalog
+          ? "Kapag kumpleto na ang bayad, pipili ka ng frame at ipi-print na ang iyong mga litrato."
+          : "Once your payment is complete, you'll pick a frame and your photos will print.")
+        : (isTagalog
+          ? "Kapag kumpleto na ang bayad, tutuloy ka sa photo section."
+          : "Once your payment is complete, you'll move on to the photo section, where you'll have a set amount of time to capture your photos."),
     nonRefundable: isTagalog
       ? "Ang mga bayad ay hindi na maibabalik. Kapag matagumpay, kumpletuhin ang buong photobooth experience."
       : "Please note that payments are non-refundable. Once your payment is successful, we invite you to enjoy and complete the full photo booth experience.",
-    backToTemplates: isTagalog ? "Bumalik sa Template Screen" : "Back to Template Screen",
+    backToTemplates: prevStep === "TEMPLATE"
+      ? (isTagalog ? "Bumalik sa Template Screen" : "Back to Template Screen")
+      : prevStep === "TEMPLATE_SELECT"
+        ? (isTagalog ? "Bumalik sa iyong mga litrato" : "Back to your photos")
+        : (isTagalog ? "Bumalik" : "Back"),
     totalAmount: isTagalog ? "Kabuuang halaga" : "Total amount",
     cashTitle: isTagalog ? "Bayad" : "Payment",
     cashInstruction: isTagalog
@@ -230,15 +237,19 @@ export default function PaymentScreen({
   const operatorPinHash = getOperatorPinHash(business);
   const [pinPadOpen, setPinPadOpen] = useState(false);
   const noProviders = !providers.gateway && !providers.cash;
+  // A gateway is chosen but can't take this event's currency, and there's no
+  // cash to fall back on. That's a setup fault: the guest must not get the
+  // session free, so the booth stops here instead of skipping payment.
+  const setupFault = paymentEnabled && noProviders && !!activeGateway && !gatewayCurrencyMatch;
 
-  // If payment is enabled but there's nothing to pick, auto-skip with a notice
+  // If payment is enabled but nothing was set up at all, auto-skip with a notice
   useEffect(() => {
-    if (paymentEnabled && noProviders) {
+    if (paymentEnabled && noProviders && !setupFault) {
       setMessage(isTagalog ? "Walang naka-enable na payment provider. Lalaktawan..." : "No payment providers are enabled. Skipping...");
       const tid = setTimeout(() => onNext(), 800);
       return () => clearTimeout(tid);
     }
-  }, [paymentEnabled, noProviders, onNext, isTagalog]);
+  }, [paymentEnabled, noProviders, setupFault, onNext, isTagalog]);
 
   const pricingModel =
     business?.pricing?.model ??
@@ -885,7 +896,22 @@ export default function PaymentScreen({
 
       {/* Row 2: Payment panel centered */}
       <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto relative z-10" style={{ marginTop: '1vh' }}>
-        {noProviders ? (
+        {setupFault ? (
+          <div role="alert" className="max-w-md text-center" style={{ ...panelStyle(theme), padding: 32, fontFamily: generalFont }}>
+            <p style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}>
+              {isTagalog ? "Hindi pa handa ang bayad" : "Payment isn't set up correctly"}
+            </p>
+            <p className="mt-2 text-sm" style={{ color: theme.text }}>
+              {isTagalog ? "Pakitawag ang staff ng booth para matulungan ka." : "Please ask the booth staff for help."}
+            </p>
+            <p className="mt-3 text-xs" style={{ color: theme.muted }}>
+              {gatewayLabel} {isTagalog ? "ay hindi tumatanggap ng" : "can't take payments in"} {String(currency).toUpperCase()}.
+            </p>
+            <div className="mt-6 flex justify-center">
+              <BoothButton theme={theme} variant="secondary" onClick={onBack}>{t.backToTemplates}</BoothButton>
+            </div>
+          </div>
+        ) : noProviders ? (
           <div className="text-center text-sm" style={{ color: theme.muted, fontFamily: generalFont }}>
             {isTagalog ? "Walang naka-enable na payment provider." : "No payment providers are enabled."}
           </div>

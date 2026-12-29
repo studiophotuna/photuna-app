@@ -1,7 +1,7 @@
 // src/PhotoBooth/SurveyScreen.js
 //
 // The optional guest survey, shown after printing and before the thank-you
-// screen. Everything is optional unless the operator marked a question
+// screen, or (embedded) beside the QR code while the photos print. Everything is optional unless the operator marked a question
 // required, and a guest who walks away is never left on this screen: after a
 // short idle period it moves on with whatever was answered.
 
@@ -36,7 +36,7 @@ const COPY = {
   },
 };
 
-export default function SurveyScreen({ event = null, title = "", questions = [], lang = "en", onDone }) {
+export default function SurveyScreen({ event = null, title = "", questions = [], lang = "en", onDone, onChange, embedded = false }) {
   const t = /^(tl|fil)/i.test(String(lang || "")) ? COPY.tl : COPY.en;
   const appearance = event?.appearance ?? {};
   const bgColor = appearance.bgColor ?? "#000000";
@@ -75,6 +75,10 @@ export default function SurveyScreen({ event = null, title = "", questions = [],
       })),
     [questions, answers]
   );
+
+  // Report answers as they change, so a host screen that closes first (the
+  // printing screen) can still keep them.
+  useEffect(() => { onChange?.(collected); }, [collected, onChange]);
 
   const requiredMissing = questions.some(
     (q) => q.required && (answers[q.id] === undefined || String(answers[q.id]).trim() === "")
@@ -118,8 +122,8 @@ export default function SurveyScreen({ event = null, title = "", questions = [],
     <motion.div
       key="survey"
       {...SCREEN_MOTION}
-      className="relative w-full h-screen overflow-y-auto flex flex-col items-center"
-      style={{ backgroundColor: bgColor, color: generalFontColor, fontFamily: generalFont }}
+      className={`relative w-full ${embedded ? "h-full" : "h-screen"} overflow-y-auto flex flex-col items-center`}
+      style={{ backgroundColor: embedded ? "transparent" : bgColor, color: generalFontColor, fontFamily: generalFont }}
       onPointerDown={touch}
     >
       <div
@@ -128,7 +132,7 @@ export default function SurveyScreen({ event = null, title = "", questions = [],
       >
         <h1
           className="text-center font-bold"
-          style={{ ...TYPE.display, fontFamily: headerFont, color: headerFontColor, marginBottom: "clamp(20px, 3.5vh, 40px)" }}
+          style={{ ...(embedded ? TYPE.title : TYPE.display), fontFamily: headerFont, color: headerFontColor, marginBottom: "clamp(20px, 3.5vh, 40px)" }}
         >
           {heading}
         </h1>

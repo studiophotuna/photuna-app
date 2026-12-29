@@ -80,3 +80,4 @@ supabase/.temp/
 
 # Baked build-time public config (scripts/generate-env.js)
 electron/env.generated.js
+/build-demo

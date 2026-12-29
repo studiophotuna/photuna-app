@@ -6,12 +6,13 @@
 // device they no longer use, and this one takes its seat straight away. They
 // should not need a second computer to recover.
 //
-// Visual language matches AuthGate (same background, card and Fraunces heading),
+// Uses the sign-in layout (AuthShell), the photo panel and the form column,
 // since this is the same moment in the flow — before the dashboard.
 
 import React, { useCallback, useEffect, useState } from "react";
 import { supabase } from "../services/supabase.js";
 import * as licensingApi from "../services/licensingApi";
+import { AuthShell } from "./AuthGate";
 import { useLicense } from "../context/LicenseContext";
 import { useAuth } from "../context/AuthContext";
 import { deviceDisplayName, deviceTypeLabel, takesSeat } from "../platform/deviceIdentity";
@@ -97,24 +98,15 @@ export default function DeviceLimitGate() {
   const canUpgrade = !["yearly", "pro_yearly"].includes(String(gating?.plan || "").toLowerCase());
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-auto py-10 font-sans" style={{ fontFamily: 'Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
-      <div className="absolute inset-0" style={{ background: "linear-gradient(160deg, #3B82F6 0%, #2563EB 45%, #1E3A8A 100%)" }}>
-        <img
-          src={process.env.PUBLIC_URL + "/tone-preview.jpg"}
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover"
-          style={{ opacity: 0.3, mixBlendMode: "luminosity" }}
-        />
-      </div>
-
-      <div className="relative z-10 w-[92%] sm:w-[78%] md:w-[65%] lg:w-[60%] max-w-[600px] rounded-2xl bg-white dark:bg-slate-900 px-7 py-8 shadow-[0_8px_28px_rgba(15,23,42,0.16)]">
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 dark:bg-amber-500/15">
+    <AuthShell wide>
+      <div>
+        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-50 dark:bg-amber-500/15">
           <svg className="h-5 w-5 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
           </svg>
         </div>
 
-        <h1 className="mt-5 text-[28px] leading-tight font-bold tracking-tight text-slate-900 dark:text-slate-100" style={{ fontFamily: '"Fraunces", ui-serif, Georgia, serif' }}>
+        <h1 className="mt-5 text-[28px] font-semibold leading-tight tracking-[-0.02em] text-slate-900 dark:text-slate-100">
           This device can&apos;t be added yet
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
@@ -123,7 +115,7 @@ export default function DeviceLimitGate() {
         </p>
 
         <div className="mt-6 flex items-center justify-between gap-3">
-          <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Using a seat
           </div>
           <div className="text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400">
@@ -177,7 +169,7 @@ export default function DeviceLimitGate() {
             type="button"
             onClick={tryAgain}
             disabled={checking || releasing !== null}
-            className="flex h-11 flex-1 items-center justify-center rounded-lg bg-blue-600 text-sm font-semibold text-white shadow-md shadow-blue-200 dark:shadow-none transition hover:bg-blue-700 disabled:opacity-60"
+            className="flex h-11 flex-1 items-center justify-center rounded-lg bg-blue-600 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
           >
             {checking ? "Checking…" : "Try again"}
           </button>
@@ -205,6 +197,6 @@ export default function DeviceLimitGate() {
           Sign out and use a different account
         </button>
       </div>
-    </div>
+    </AuthShell>
   );
 }

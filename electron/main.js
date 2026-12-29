@@ -11,7 +11,8 @@ const store = require("./store");
 const os = require("os");
 const fssync = require("fs");
 const express = require('express');
-const mime = require('mime');
+// mime v4 is an ES module; require() hands back { default: mime }.
+const mime = require('mime').default || require('mime');
 const { HealthMonitor } = require('./healthMonitor');
 const ffmpegPath = require('ffmpeg-static');
 const ffmpeg = require('fluent-ffmpeg');
@@ -4382,6 +4383,7 @@ app.whenReady().then(async () => {
           theme: preferences.theme || "system",
           desktopNotifications:
             preferences.desktopNotifications !== false,
+          autosave: preferences.autosave === true,
           updatedAt: preferences.updatedAt || null,
         },
       };
@@ -4406,6 +4408,7 @@ app.whenReady().then(async () => {
         ...existing,
         theme: payload.theme || existing.theme || "system",
         desktopNotifications: payload.desktopNotifications !== false,
+        autosave: payload.autosave === true,
         updatedAt: new Date().toISOString(),
       };
 
@@ -5880,10 +5883,14 @@ function startPreviewServer() {
       const fullUrl = req.url;                                     // e.g. /media/<token>/video/slot1.gif
       const rel = decodeURIComponent(fullUrl.slice(prefix.length)); // "video/slot1.gif"
 
-      // Normalize + traversal guard
       const safeRel = rel.replace(/\\/g, '/');
+      // Traversal guard. path.relative() returns an absolute path, not "..", when
+      // the target is on another drive (D:/...) or a network share (//host/...),
+      // so absolute requests are refused outright and the result is re-checked.
+      if (path.isAbsolute(safeRel) || /^[a-zA-Z]:/.test(safeRel)) return res.status(403).end();
       const abs = path.resolve(entry.dir, safeRel);
-      const inside = !path.relative(entry.dir, abs).startsWith('..');
+      const relToDir = path.relative(entry.dir, abs);
+      const inside = relToDir !== '' && !relToDir.startsWith('..') && !path.isAbsolute(relToDir);
       if (!inside) return res.status(403).end();
 
       if (!fs.existsSync(abs)) return res.status(404).end();

@@ -1,95 +1,62 @@
-# codemagic.yaml — Studio Photuna iOS build
+# Codemagic builds for the iPad app (Capacitor, ios/).
 #
-# Cloud Mac build service: https://codemagic.io  (free tier: 500 min/month macOS M1)
+# ipad-unsigned: an UNSIGNED .ipa for sideloading with AltStore and a free
+# Apple ID (testing only: the app must be refreshed by AltStore every 7 days).
+# Start it by hand in Codemagic: Start new build -> workflow "iPad app
+# (unsigned, AltStore)". Download Photuna-Booth-<version>.ipa from Artifacts.
 #
-# SETUP STEPS (one-time, in the Codemagic dashboard):
-# 1. Connect your GitHub repo (studiophotuna/photuna-app or fork)
-# 2. Team → Integrations → Apple Developer Portal → add your Apple ID
-# 3. Settings → Environment variables → add the secrets listed in the
-#    "environment" section below (mark each as "secure")
-# 4. Once the DNP / HiTi SDK .xcframework files are obtained:
-#    a. Add them to ios/App/Frameworks/ and commit
-#    b. In Xcode (or xcconfig) add DNPSDK_AVAILABLE=1 / HITISDK_AVAILABLE=1
-#       to the App target's Debug + Release preprocessor macros
-# 5. Push a commit — Codemagic will pick it up and start a build automatically
-
+# The REACT_APP_* values are public: they ship inside every copy of the app
+# (installer, website, iPad) and protect nothing on their own. Database rules
+# do that. They are here because .env files are not in the repository.
 workflows:
-
-  ios-photobooth:
-    name: iOS Photobooth App
-    max_build_duration: 60   # minutes
-    instance_type: mac_mini_m1
-
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: main
-          include: true
-        - pattern: ios/*
-          include: true
-
+  ipad-unsigned:
+    name: iPad app (unsigned, AltStore)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
     environment:
-      node: 20.x
+      node: 22          # the Capacitor CLI requires Node 22 or later
       xcode: latest
-      cocoapods: default
       vars:
-        # Set these in the Codemagic dashboard → Environment variables (Secure)
-        APP_STORE_CONNECT_ISSUER_ID:       $APP_STORE_CONNECT_ISSUER_ID
-        APP_STORE_CONNECT_KEY_IDENTIFIER:  $APP_STORE_CONNECT_KEY_IDENTIFIER
-        APP_STORE_CONNECT_PRIVATE_KEY:     $APP_STORE_CONNECT_PRIVATE_KEY
-        CERTIFICATE_PRIVATE_KEY:           $CERTIFICATE_PRIVATE_KEY
-        BUNDLE_ID:                         com.photuna.app
-
-      # Code signing — managed automatically by Codemagic
-      ios_signing:
-        distribution_type: ad_hoc       # change to "app_store" for App Store builds
-        bundle_identifier: com.photuna.app
-
+        CI: "false"
+        ELECTRON_SKIP_BINARY_DOWNLOAD: "1"   # the desktop runtime is not needed for the iPad
+        REACT_APP_SUPABASE_URL: "https://elthktbvojsmvhtxxqnz.supabase.co"
+        REACT_APP_SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVsdGhrdGJ2b2pzbXZodHh4cW56Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ2NzYzMjUsImV4cCI6MjA5MDI1MjMyNX0.5QrzeI0WKJclFLHEBgZH7WxsHPdKBJmdEtpqlyXg9PQ"
+        REACT_APP_LICENSE_PUBLIC_KEY: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4vCe2uBeXFInvZwswLKI\nJeWOry7qYv74Myner4uEpXUbdV4dNyiYbmOMyCv2jackjtMzzzyQMnFXLCWZ3P6w\nh52qlZAmyFtu00+UcKDdWQyZ6WfXLnZNhbpq3FOL96EzQaq/r2HPsYn89Wcygk7U\nE54ZDBAYuXQ1nHYtEnzAAWMHP+kJ1E9Zi2qDASrxCMCi5ocezIxAz8Q6nDThRS/G\nL8AVgUkyXNJ1Z6unM6OjlyDPvVU7XJ8BRDB9K2T8mPpXlUmpmb6oDMHQtDnF1jQ6\nssYJD4Q1ad0w7r1wJcA4NMCdqVDfH+4aNZuV+cg7rioQpQyweI8ZfKJkFlmK/LeM\nMwIDAQAB\n-----END PUBLIC KEY-----"
+    cache:
+      cache_paths:
+        - $HOME/.npm
     scripts:
-      # 1. Install JS dependencies
-      - name: Install Node dependencies
+      - name: Install packages
         script: npm ci
-
-      # 2. Build the React web app
-      - name: Build React app
-        script: |
-          export CI=false
-          npm run build
-
-      # 3. Sync Capacitor (copies build/ into ios/ and updates plugins)
-      - name: Capacitor sync
+      - name: Build the app
+        script: npm run build
+      - name: Copy the app into the iPad project
         script: npx cap sync ios
-
-      # 4. Install CocoaPods
-      - name: Install CocoaPods
+      - name: Build the iPad app without signing
         script: |
-          cd ios/App
-          pod install
-
-      # 5. Build the iOS app
-      - name: Build iOS app
+          set -e
+          VERSION=$(node -p "require('./package.json').version")
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath "$CM_BUILD_DIR/build/App.xcarchive" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-1}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+      - name: Package the .ipa
         script: |
-          xcode-project build-ipa \
-            --workspace ios/App/App.xcworkspace \
-            --scheme App \
-            --config Release
-
+          set -e
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p "$CM_BUILD_DIR/build/ipa/Payload"
+          cp -R "$CM_BUILD_DIR/build/App.xcarchive/Products/Applications/App.app" "$CM_BUILD_DIR/build/ipa/Payload/"
+          cd "$CM_BUILD_DIR/build/ipa"
+          zip -qry "$CM_BUILD_DIR/build/Photuna-Booth-$VERSION.ipa" Payload
+          ls -la "$CM_BUILD_DIR/build/"*.ipa
     artifacts:
-      - build/ios/ipa/*.ipa
-      - /tmp/xcodebuild_logs/*.log
-
-    publishing:
-      # TestFlight — uncomment when Apple Developer account is active
-      # app_store_connect:
-      #   api_key: $APP_STORE_CONNECT_PRIVATE_KEY
-      #   key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
-      #   issuer_id: $APP_STORE_CONNECT_ISSUER_ID
-      #   submit_to_testflight: true
-
-      email:
-        recipients:
-          - photunagithub@gmail.com
-        notify:
-          success: true
-          failure: true
+      - build/*.ipa

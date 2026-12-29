@@ -124,7 +124,7 @@ export default function AccountMenu({
             <button
               onClick={handleRefreshLicense}
               disabled={refreshing}
-              className="w-full bg-white border border-indigo-200 text-indigo-700 py-2 rounded-md text-sm hover:bg-indigo-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full bg-white border border-blue-200 text-blue-700 py-2 rounded-md text-sm hover:bg-blue-50 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {refreshing ? "Refreshing…" : "Refresh License"}
             </button>

@@ -46,12 +46,11 @@ export default function BoothReadyChecklist({ status, actions, onDismiss }) {
   return (
     <section
       aria-label="Get booth-ready"
-      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-[0_6px_20px_rgba(15,23,42,0.06)]"
+      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">Get booth-ready</p>
-          <h3 className="mt-1 text-lg font-bold text-slate-900 dark:text-slate-100" style={{ fontFamily: '"Fraunces", ui-serif, Georgia, serif' }}>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
             {complete
               ? 'Your booth is ready for guests'
               : `${doneCount} of ${steps.length} done — ${next.label.toLowerCase()} next`}
@@ -117,7 +116,7 @@ export default function BoothReadyChecklist({ status, actions, onDismiss }) {
                     className={[
                       'mt-auto inline-flex items-center justify-center rounded-lg px-3 py-2 text-xs font-semibold transition active:scale-[0.98]',
                       isNext
-                        ? 'bg-blue-600 text-white shadow-sm shadow-blue-200 hover:bg-blue-700 dark:shadow-none'
+                        ? 'bg-blue-600 text-white hover:bg-blue-700 dark:shadow-none'
                         : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200',
                     ].join(' ')}
                   >

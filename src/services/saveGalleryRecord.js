@@ -13,7 +13,7 @@ export async function saveGalleryRecord({
   photoPaths = [],
   urlsExpireAt = null,
 }) {
-  // Gallery rows are owner-scoped (migrations 025 and 037), so the row must
+  // Gallery rows are owner-scoped (migrations 025 and 040), so the row must
   // name the signed-in operator or the insert is refused.
   const { data: authData } = await supabase.auth.getUser();
   const ownerUserId = authData?.user?.id ?? null;

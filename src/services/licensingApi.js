@@ -34,12 +34,21 @@ async function invokeFunction(name, body) {
 const PHP_AMOUNTS = { monthly: 1800, yearly: 11400, plus: 900, business: 1700 };
 
 export const validateDiscountCode = async (code, plan) => {
-  const { data: discount, error } = await supabase
-    .from('discount_codes')
-    .select('*')
-    .eq('code', String(code).trim().toUpperCase())
-    .eq('is_active', true)
+  // check_discount_code() answers for one code the buyer already has; the
+  // table itself is no longer listable (migration 040). Older databases
+  // without the function fall back to the direct read.
+  const wanted = String(code).trim().toUpperCase();
+  let { data: discount, error } = await supabase
+    .rpc('check_discount_code', { p_code: wanted })
     .maybeSingle();
+  if (error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message || ''))) {
+    ({ data: discount, error } = await supabase
+      .from('discount_codes')
+      .select('*')
+      .eq('code', wanted)
+      .eq('is_active', true)
+      .maybeSingle());
+  }
 
   if (error || !discount) return { valid: false, error: 'Code not found' };
 
@@ -107,6 +116,9 @@ export const licenseStatus = async () => {
   return {
     license: {
       plan, state, expiresAt,
+      paymentProvider:   data?.payment_provider ?? null,
+      autoRenews:        Boolean(data?.auto_renews),
+      cancelAtPeriodEnd: Boolean(data?.cancel_at_period_end),
       entitlements: {
         watermark:       data?.watermark       ?? !isPaid,
         maxEvents:       data?.max_events      ?? (isPaid ? 20 : 0),
@@ -128,6 +140,26 @@ export const licenseStatus = async () => {
 };
 
 export const redeemTrial = () => invokeFunction('redeem-trial', {});
+
+/* ─── Paddle (subscription checkout) ──────────────────────────────────────
+   Checkout runs on studiophotuna.com; the paddle-live webhook writes the
+   license. The app only asks whether that has happened yet, by reading the
+   operator's own licenses row, so it can grant nothing itself. */
+
+export const getPaddleSubscriptionStatus = async () => {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error('not_authenticated');
+  const { data, error } = await supabase
+    .from('licenses')
+    .select('payment_provider, state, current_period_end')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const paid = data?.payment_provider === 'paddle'
+    && data.state === 'active'
+    && Date.parse(data.current_period_end) > Date.now();
+  return { paid };
+};
 
 /* ─── PayPal (subscription checkout) ──────────────────────────────────────
    Mirrors the PayMongo link flow: create, then poll until captured. The status
@@ -206,9 +238,14 @@ export const renameDevice = async (fingerprint, name) => {
    and none can be widened from the client. */
 
 export const listPaymentReceipts = async () => {
+  // Scoped to the signed-in operator explicitly as well: an admin account's
+  // RLS policy can read every row, and Billing must only list its own.
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error('not_authenticated');
   const { data, error } = await supabase
     .from('subscription_payments')
     .select('receipt_number, provider, method, description, plan, amount_centavos, currency, paid_at, period_start, period_end, reference, source')
+    .eq('user_id', user.id)
     .not('applied_at', 'is', null)
     .order('paid_at', { ascending: false });
   if (error) throw new Error(error.message);

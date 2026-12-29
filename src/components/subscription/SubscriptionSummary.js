@@ -38,7 +38,7 @@ function UsageMeter({ label, used, max }) {
   return (
     <div className="rounded-lg border border-slate-100 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 px-3 py-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</span>
+        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{label}</span>
         <span className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-100">
           {used}
           <span className="font-medium text-slate-400 dark:text-slate-500"> / {hasLimit ? max : "∞"}</span>
@@ -74,24 +74,35 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
     : plan === "trial"   ? "14-Day Free Trial"
     : "No Active Plan";
 
+  // Paddle renews by itself; the local gateways sold one-off periods. The
+  // caller passes the prices this operator actually pays (USD for Paddle).
+  const paddle = license?.paymentProvider === "paddle";
+  const renews = paddle && license?.autoRenews && !license?.cancelAtPeriodEnd;
+
   const priceDisplay =
-    plan === "yearly"   ? (prices?.yearly?.display ?? "₱950 / mo")
-    : plan === "monthly" ? (prices?.monthly?.display ?? "₱1,800 / mo")
-    : plan === "trial"   ? "₱0"
+    plan === "yearly"   ? (prices?.yearly?.display ?? "-")
+    : plan === "monthly" ? (prices?.monthly?.display ?? "-")
+    : plan === "trial"   ? "Free"
     : "-";
 
   const priceSubtext =
-    plan === "yearly"   ? `${prices?.yearly?.annual ?? "₱11,400"} one-time payment for 12 months`
-    : plan === "monthly" ? "Billed monthly"
+    plan === "yearly"   ? (paddle ? `${prices?.yearly?.annual} billed yearly through Paddle` : `${prices?.yearly?.annual ?? ""} one-time payment for 12 months`)
+    : plan === "monthly" ? (paddle ? `${prices?.monthly?.headline} billed monthly through Paddle` : "Billed monthly")
     : plan === "trial"   ? "No charge during trial"
     : null;
+
+  const dateLabel =
+    plan === "trial" ? "Ends"
+    : renews ? "Renews"
+    : paddle ? "Ends"
+    : "Valid through";
 
   // Events and Templates appear as usage meters below rather than chips —
   // "12 / 20" tells an operator something "20 max" does not.
   const features = [
     { label: "Watermark",       value: watermark ? "On photos" : "Removed",                          included: !watermark },
     { label: "Priority support",value: prioritySupport ? "Included" : "Not included",                included: prioritySupport },
-    { label: "Gallery add-on",  value: (ent.galleryEnabled || ent.galleryAddon) ? "Enabled" : "Not included", included: Boolean(ent.galleryEnabled || ent.galleryAddon) },
+    { label: "Online gallery",  value: (ent.galleryEnabled || ent.galleryAddon) ? "Enabled" : "Not active yet", included: Boolean(ent.galleryEnabled || ent.galleryAddon) },
   ];
 
   const showSavingsHint = plan !== "yearly" && prices?.monthly?.amount && prices?.yearly?.annualAmount;
@@ -117,7 +128,7 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {plan
-              ? (plan === "trial" ? "Ends" : "Renews") + ` ${formatDate(renewOrEnd)}`
+              ? `${dateLabel} ${formatDate(renewOrEnd)}`
               : "You are currently not subscribed to any plan."}
           </p>
         </div>
@@ -149,11 +160,11 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
             <div key={label} className="rounded-lg border border-slate-100 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 px-3 py-2.5">
               <div className="flex items-center gap-1.5">
                 {included ? (
-                  <svg className="h-3.5 w-3.5 flex-shrink-0 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                  <svg className="h-3.5 w-3.5 flex-shrink-0 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
                 ) : (
                   <svg className="h-3.5 w-3.5 flex-shrink-0 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                 )}
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{label}</span>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{label}</span>
               </div>
               <div className={`mt-0.5 text-sm font-bold ${included ? "text-slate-900 dark:text-slate-100" : "text-slate-400 dark:text-slate-500"}`}>{value}</div>
             </div>
@@ -165,7 +176,7 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
       {savings > 0 && (
         <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-700">
           <svg className="h-4 w-4 flex-shrink-0 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
-          Save <b>₱{savings.toLocaleString()}</b> (~{savingsPct}%) by switching to Yearly.
+          Save <b>{prices?.symbol ?? ""}{savings.toLocaleString()}</b> (~{savingsPct}%) by switching to Yearly.
         </div>
       )}
     </div>

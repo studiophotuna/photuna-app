@@ -38,7 +38,7 @@ function prefersDark() {
 }
 
 export default function DashboardSkeleton() {
-  const collapsed = readSidebarCollapsed();
+  const collapsed = readSidebarCollapsed() || (typeof window !== "undefined" && window.innerWidth < 1200);
   const dark = prefersDark();
   const block = dark ? "bg-slate-800" : "bg-slate-200/80";
   const card = dark
@@ -51,76 +51,80 @@ export default function DashboardSkeleton() {
 
   return (
     <div
-      className={`flex h-screen w-full overflow-hidden ${dark ? "bg-slate-950" : "bg-[linear-gradient(180deg,_#f8faff_0%,_#f1f5f9_100%)]"}`}
+      className={`photuna-ui flex h-screen w-full overflow-hidden ${dark ? "bg-slate-950" : "bg-slate-50"}`}
       role="status"
       aria-busy="true"
       aria-label="Loading dashboard"
     >
-      {/* Sidebar */}
+      {/* Sidebar — same widths and rows as the real one */}
       <aside
-        className={`hidden xl:flex h-screen flex-shrink-0 flex-col border-r ${dark ? "border-slate-800 bg-slate-900/90" : "border-slate-200/80 bg-slate-50/80"} ${collapsed ? "w-[76px]" : "w-[280px]"}`}
+        className={`flex h-screen flex-shrink-0 flex-col border-r ${dark ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"} ${collapsed ? "w-14" : "w-[232px]"}`}
       >
-        <div className={`flex items-center gap-2.5 pt-5 pb-3 ${collapsed ? "justify-center px-2" : "px-5"}`}>
-          <Bar className="h-9 w-9 rounded-xl" />
-          {!collapsed && <Bar className="h-6 w-32" />}
+        <div className={`flex h-16 flex-shrink-0 items-center gap-2 border-b ${dark ? "border-slate-800" : "border-slate-200"} ${collapsed ? "justify-center" : "px-4"}`}>
+          <Bar className="h-9 w-9 rounded-lg" />
+          {!collapsed && <Bar className="h-7 w-32" />}
         </div>
-        <div className={`flex items-center gap-3 border-b py-4 ${dark ? "border-slate-800" : "border-slate-200/80"} ${collapsed ? "justify-center px-2" : "px-6"}`}>
-          <Bar className="h-10 w-10 rounded-xl" />
+        <div className={`flex-1 space-y-1 py-4 ${collapsed ? "px-2" : "px-3"}`}>
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className={`flex items-center gap-3 px-3 py-2 ${collapsed ? "justify-center px-0" : ""} ${i === 2 || i === 5 ? "mt-5" : ""}`}>
+              <Bar className="h-4 w-4 rounded" />
+              {!collapsed && <Bar className="h-3" style={{ width: `${45 + ((i * 17) % 35)}%` }} />}
+            </div>
+          ))}
+        </div>
+        <div className={`flex items-center gap-2.5 border-t py-4 ${dark ? "border-slate-800" : "border-slate-200"} ${collapsed ? "justify-center" : "px-5"}`}>
+          <Bar className="h-8 w-8 rounded-full" />
           {!collapsed && (
-            <div className="flex-1 space-y-2">
-              <Bar className="h-3 w-3/4" />
+            <div className="flex-1 space-y-1.5">
+              <Bar className="h-3 w-2/3" />
               <Bar className="h-2.5 w-1/2" />
             </div>
           )}
         </div>
-        <div className={`flex-1 space-y-2 py-5 ${collapsed ? "px-3" : "px-5"}`}>
-          {Array.from({ length: 7 }).map((_, i) => (
-            <div key={i} className={`flex items-center gap-3 py-2 ${collapsed ? "justify-center" : ""}`}>
-              <Bar className="h-4 w-4 rounded" />
-              {!collapsed && <Bar className="h-3" style={{ width: `${55 + ((i * 17) % 35)}%` }} />}
-            </div>
-          ))}
-        </div>
       </aside>
 
-      {/* Main */}
+      {/* Main — mirrors Home: header, readiness strip, events and glance */}
       <main className="flex-1 min-w-0 overflow-hidden">
-        <div className="mx-auto w-full max-w-[1600px] px-4 pt-14 pb-4 xl:pt-6 xl:px-8 2xl:px-10 space-y-5">
-          <div className="space-y-2">
-            <Bar className="h-7 w-64" />
-            <Bar className="h-3.5 w-96 max-w-full" />
+        <div className="mx-auto w-full max-w-[1600px] space-y-8 px-6 pt-6 pb-4 xl:px-8 2xl:px-10">
+          <div className={`flex items-end justify-between border-b pb-5 ${dark ? "border-slate-800" : "border-slate-200"}`}>
+            <div className="space-y-2">
+              <Bar className="h-7 w-56" />
+              <Bar className="h-3.5 w-80 max-w-full" />
+            </div>
+            <div className="flex gap-2">
+              <Bar className="h-10 w-32 rounded-lg" />
+              <Bar className="h-10 w-28 rounded-lg" />
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className={`grid grid-cols-2 overflow-hidden rounded-xl xl:grid-cols-4 ${card}`}>
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className={`rounded-2xl p-4 ${card}`}>
-                <Bar className="h-3 w-20" />
-                <Bar className="mt-3 h-7 w-16" />
-                <Bar className="mt-3 h-2.5 w-24" />
+              <div key={i} className="space-y-3 p-5">
+                <Bar className="h-3 w-16" />
+                <Bar className="h-5 w-24" />
+                <Bar className="h-2.5 w-36" />
               </div>
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[2fr_1fr]">
-            <div className={`rounded-2xl p-5 ${card}`}>
-              <Bar className="h-3 w-28" />
-              <div className="mt-4 space-y-2">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+            <div className={`rounded-xl p-5 ${card}`}>
+              <div className="space-y-4">
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <Bar key={i} className="h-12 w-full rounded-lg" />
+                  <Bar key={i} className="h-5 w-full" />
                 ))}
               </div>
             </div>
-            <div className="space-y-5">
-              {Array.from({ length: 2 }).map((_, i) => (
-                <div key={i} className={`rounded-2xl p-5 ${card}`}>
-                  <Bar className="h-3 w-24" />
-                  <div className="mt-4 space-y-3">
-                    <Bar className="h-3 w-full" />
-                    <Bar className="h-3 w-5/6" />
-                    <Bar className="h-3 w-2/3" />
+            <div className={`rounded-xl p-5 ${card}`}>
+              <div className="grid grid-cols-3 gap-4">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="space-y-2">
+                    <Bar className="h-2.5 w-12" />
+                    <Bar className="h-6 w-10" />
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+              <Bar className="mt-6 h-32 w-full rounded-lg" />
             </div>
           </div>
         </div>

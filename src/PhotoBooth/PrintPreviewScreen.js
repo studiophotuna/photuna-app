@@ -56,9 +56,11 @@ const LOCALES = {
     tabletSaved: "Na-save ang iyong session sa iyong account.",
   },
 };
+// Settings store Filipino as "fil"; these strings are keyed "tl".
+const LOCALE_ALIASES = { fil: "tl", filipino: "tl", tagalog: "tl" };
 function resolveLocale(code) {
-  const key = String(code ?? "en").toLowerCase();
-  return LOCALES[key] ?? LOCALES.en;
+  const key = String(code || "en").toLowerCase();
+  return LOCALES[LOCALE_ALIASES[key] ?? key] || LOCALES.en;
 }
 
 /* ---------------------------- Appearance defaults ---------------------------- */
@@ -108,6 +110,7 @@ export default function PrintPreviewScreen({
   operatorStorage = {},
   cloudStorage = {},
   eventName = "",
+  sidePanel = null, // e.g. the survey while printing; replaces the print preview, never the QR
 }) {
   // IMPORTANT: prefer window.api (preload exposes printPhoto here). Fall back to window.electron only if needed.
   const api =
@@ -382,6 +385,10 @@ export default function PrintPreviewScreen({
   /* ---------------------------- Language ---------------------------- */
   const langCode = currentEvent?.settings?.language ?? globalSettings?.language ?? "en";
   const i18n = resolveLocale(langCode);
+  // Operator wording from Preview & sharing → Delivery screen. Blank keeps the
+  // built-in, translated text.
+  const customTitle = String(currentEvent?.sharing?.screenTitle ?? "").trim();
+  const customMessage = String(currentEvent?.sharing?.screenMessage ?? "").trim();
 
   // ---------------------------- Timer resolution ----------------------------
   const printingSeconds =
@@ -773,6 +780,11 @@ export default function PrintPreviewScreen({
         }
         style={isPortrait ? { height: '45vh', padding: '1vh 4vw 2vh', order: 2 } : undefined}
       >
+        {customTitle ? (
+          <div className="text-center" style={{ fontFamily: headerFont }}>
+            <p style={{ color: headerFontColor, ...TYPE.display }}>{customTitle}</p>
+          </div>
+        ) : (
         <div className="text-center" style={{ fontFamily: headerFont }}>
           <p style={{ color: headerFontColor, ...TYPE.display }}>
             {isIpadApp
@@ -791,6 +803,7 @@ export default function PrintPreviewScreen({
               : i18n.printingTitle2}
           </p>
         </div>
+        )}
 
         {/* QR code — system gallery mode only */}
         {galleryEnabled && !offlineMode && uploadMode === "system" && (
@@ -869,14 +882,22 @@ export default function PrintPreviewScreen({
           </div>
         )}
 
-        {/* Thank you copy */}
+        {/* Thank you copy (the operator's message replaces it for QR delivery) */}
+        {customMessage && galleryEnabled && !offlineMode && uploadMode === "system" ? (
+        <p
+          className="text-center mt-6 leading-relaxed whitespace-pre-line"
+          style={{ ...TYPE.body, fontFamily: generalFont, color: theme.muted, maxWidth: '36rem' }}
+        >
+          {customMessage}
+        </p>
+        ) : (
         <p
           className="text-center mt-6 leading-relaxed"
           style={{ ...TYPE.body, fontFamily: generalFont, color: theme.muted, maxWidth: '36rem' }}
         >
           {i18n.thanks}
           <span className="font-semibold" style={{ color: headerFontColor }}>
-            {boothName ?? i18n.thanksBold}
+            {boothName || i18n.thanksBold}
           </span>
           {galleryEnabled && !offlineMode && uploadMode === "system"
             ? i18n.thanksTail
@@ -888,6 +909,7 @@ export default function PrintPreviewScreen({
             ? " for creating this special memory. Your photo has been printed — collect your print at the counter."
             : ` ${isIpadApp ? i18n.tabletSaved : i18n.localSaved}`}
         </p>
+        )}
 
         {/* Print error banner */}
         {printError && (
@@ -905,6 +927,9 @@ export default function PrintPreviewScreen({
         }
         style={isPortrait ? { padding: '1vh 4vw', order: 1 } : undefined}
       >
+        {sidePanel ? (
+          <div className="w-full h-full min-h-0">{sidePanel}</div>
+        ) : (
         <div className="w-full h-full flex items-center justify-center">
           {isStripTall ? (
             /* 2×6: show single strip only */
@@ -1074,6 +1099,7 @@ export default function PrintPreviewScreen({
             </div>
           )}
         </div>
+        )}
       </div>
       </div>
     </div>

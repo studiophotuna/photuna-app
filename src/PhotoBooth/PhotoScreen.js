@@ -343,6 +343,7 @@ export default function PhotoScreen({
   const isTagalog =
     String(language).toLowerCase() === "tagalog" ||
     String(language).toLowerCase() === "tl" ||
+    String(language).toLowerCase() === "fil" ||
     String(language).toLowerCase() === "filipino";
 
   const t = {

@@ -120,11 +120,11 @@ function buildSteps(eventsCount) {
       title: "Create a new event",
       content: (
         <div>
-          <P>Give your event a name, set a date, and choose a currency — then click{" "}
-            <strong>Create Event</strong> to add it to your library.</P>
+          <P>Give your event a name and, if you like, its date — then click{" "}
+            <strong>Create event</strong> to add it to your list.</P>
           {n > 0
             ? <Hint>✅ You have {n} event{n !== 1 ? "s" : ""}. Click <strong>Next →</strong> to continue.</Hint>
-            : <Hint>⬆️ Fill in the form and click <strong>Create Event</strong> to unlock the next step.</Hint>
+            : <Hint>⬆️ Fill in the form and click <strong>Create event</strong> to unlock the next step.</Hint>
           }
         </div>
       ),
@@ -138,9 +138,9 @@ function buildSteps(eventsCount) {
       title: "Event library",
       content: (
         <div>
-          <P>All your events appear here. Each card shows key details — templates,
-            layouts, and revenue. Open any event with <strong>Open editor</strong> to
-            jump into its full workspace.</P>
+          <P>All your events appear here, upcoming first. Select one to see whether
+            it is ready to run; double-click it, or press <strong>Open</strong>, to
+            edit it in its workspace.</P>
           <Hint>Click <strong>Next →</strong> to continue.</Hint>
         </div>
       ),

@@ -245,9 +245,13 @@ export function mergeSync(local, remote, now) {
     const localById = new Map(localList.filter(idOf).map((item) => [idOf(item), item]));
     const remoteById = new Map(remoteList.filter(idOf).map((item) => [idOf(item), item]));
 
-    // This device's order first, then anything new from the cloud in its order.
-    const order = [...localById.keys()];
-    for (const id of remoteById.keys()) if (!localById.has(id)) order.push(id);
+    // Items new on this device first (the app adds new items at the top), then
+    // everything the cloud already has, in the cloud's order. Letting each
+    // device keep its own order made two devices with different orders rewrite
+    // the row and wake each other forever; with one shared order they agree
+    // after a single sync. (The app has no way to reorder these lists by hand.)
+    const order = [...localById.keys()].filter((id) => !remoteById.has(id));
+    for (const id of remoteById.keys()) order.push(id);
 
     const out = [];
     for (const id of order) {

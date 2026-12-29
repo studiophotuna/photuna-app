@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { normalizeToFileUrl } from "../utils/mediaUrl";
 import { loadGoogleFont } from "../utils/fontLoader";
 import { useLayout } from "../utils/useLayout";
-import { boothTheme, BoothTopBar, BoothTimer, BoothChip, BoothButton, RADIUS, logoOnEveryScreen } from "../components/booth/boothUi";
+import { boothTheme, BoothTopBar, BoothTimer, BoothButton, RADIUS, TYPE, logoOnEveryScreen } from "../components/booth/boothUi";
 
 /* ---------------------------- Helpers ---------------------------- */
 /** Parse capture filename meta: capture_<index>-of-<total>_<timestamp>.jpg */
@@ -30,6 +30,12 @@ const STRINGS = {
     slotLabel: (n) => `Slot ${n}`,
     slotBadge: (n) => `#${n}`,
     secondsSuffix: "s",
+    pickTitle: "Pick your photos",
+    pickHint: "Tap them in the order you want them printed. Tap a photo on the print to take it out.",
+    chosen: (n, m) => `${n} of ${m}`,
+    clear: "Clear",
+    remove: "Remove photo from slot",
+    photo: "Photo",
   },
   tl: {
     by: "gawa ng",
@@ -45,6 +51,12 @@ const STRINGS = {
     slotLabel: (n) => `Puwesto ${n}`,
     slotBadge: (n) => `#${n}`,
     secondsSuffix: "seg",
+    pickTitle: "Piliin ang iyong mga litrato",
+    pickHint: "I-tap ayon sa pagkakasunod na gusto mong ma-print. I-tap ang litrato sa print para alisin ito.",
+    chosen: (n, m) => `${n} sa ${m}`,
+    clear: "Burahin",
+    remove: "Alisin ang litrato sa puwesto",
+    photo: "Litrato",
   },
 };
 
@@ -73,6 +85,7 @@ export default function TemplateSelectionScreen({
   numberOfShots = 1,   // fallback if no event setting
   photos: photosProp,  // optional: pass session photos
   template: templateProp, // IMPORTANT: pass selectedTemplate with saved slots
+  autoArrange = false,    // guest flow "skip screens with nothing to choose"
   onNext,
   onCancel,
 }) {
@@ -354,6 +367,20 @@ export default function TemplateSelectionScreen({
     }
   }, [timeLeft, selectedIndices, totalSlots]);
 
+  // Nothing to choose when the shots exactly fill the template: place them in
+  // shooting order and continue through the same save a guest would trigger.
+  // Declared after the reset effect above so that reset cannot undo it.
+  const autoArrangeReady = autoArrange && totalSlots > 0 && photos.length === totalSlots;
+  useEffect(() => {
+    if (!autoArrangeReady || hasAutoAdvancedRef.current) return;
+    if (selectedIndices.length === 0) {
+      setSelectedIndices(photos.map((_, i) => i));
+    } else if (selectedIndices.length === totalSlots) {
+      onSave();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoArrangeReady, selectedIndices, totalSlots]);
+
   /* ---------------- Circular countdown ring ---------------- */
   const radius = 28;
   const circumference = 2 * Math.PI * radius;
@@ -386,7 +413,7 @@ export default function TemplateSelectionScreen({
   });
 
 
-  const { isPortrait, isUnsupported, isPortrait2K, isTablet } = useLayout();
+  const { isPortrait, isUnsupported } = useLayout();
 
   /* ---------------- Render ---------------- */
   if (isUnsupported) {
@@ -409,185 +436,173 @@ export default function TemplateSelectionScreen({
         <BoothTimer theme={theme} seconds={timeLeft} />
       </BoothTopBar>
 
-      {/* ── Body: 2-column (landscape) or reordered stack (portrait) ── */}
-      <div
-        className={`flex-1 min-h-0 ${isPortrait ? "flex flex-col" : "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] pb-[50px]"}`}
-      >
-        {/* LEFT column: photo grid + counter + next button */}
-        <div
-          className={isPortrait ? "flex-1 min-h-0 flex flex-col" : "col-span-1 h-full min-h-0 flex flex-col"}
-          style={isPortrait ? { order: 2 } : undefined}
-        >
-          {/* Photo grid */}
-          <div
-            className={`flex-1 min-h-0 overflow-y-auto light-scroll ${isPortrait ? "" : "pt-4 px-8"}`}
-            style={isPortrait ? { padding: '2vh 4vw 1vh' } : undefined}
-          >
-            <div className={`grid gap-3 items-start ${isPortrait ? "grid-cols-3" : "grid-cols-2"}`}>
-              {photos.map((src, i) => {
-                const selected = selectedIndices.includes(i);
-                const order = selected ? selectedIndices.indexOf(i) + 1 : null;
-                return (
-                  <button
-                    key={i}
-                    onClick={() => toggleSelection(i)}
-                    className="relative overflow-hidden transition-transform active:scale-95"
-                    style={{
-                      fontFamily: uiFont,
-                      borderRadius: RADIUS.tile,
-                      border: `${selected ? 2 : 1}px solid ${selected ? theme.lineStrong : theme.line}`,
-                    }}
-                  >
-                    <img src={src} alt={`Photo ${i + 1}`} className="w-full h-auto block" />
-                    {selected && (
-                      <div className="absolute top-2 left-2">
-                        <span
-                          className="flex items-center justify-center text-xs font-bold rounded-full"
-                          style={{ minWidth: 26, height: 26, padding: "0 8px", backgroundColor: theme.accent, color: theme.accentText, fontFamily: buttonFont }}
-                        >
-                          {order}
-                        </span>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+      {/* ── Body: the print fills in on the left; photos to pick on the right ── */}
+      {(() => {
+        const layoutKey = normalizedLayout;
+        const isStrip = layoutKey === "2x6" || layoutKey === "6x2";
+        const tall = layoutKey === "4x6" || layoutKey === "2x6";
+        const aspectStyle = {
+          aspectRatio:
+            layoutKey === "2x6" ? "2 / 6" :
+            layoutKey === "6x4" ? "6 / 4" :
+            layoutKey === "6x2" ? "6 / 2" :
+            "4 / 6",
+        };
+        const boxClass = isPortrait
+          ? (tall ? "h-[40vh] w-auto" : "w-[74vw]")
+          : (tall ? "h-[66vh] w-auto" : layoutKey === "6x2" ? "w-[44vw]" : "w-[46vw]");
+        const full = selectedIndices.length >= totalSlots && totalSlots > 0;
 
-          {/* Counter + buttons — pinned below photo grid */}
-          <div
-            className={`shrink-0 flex items-center justify-between ${isPortrait ? "" : "px-8 py-4"}`}
-            style={isPortrait ? { padding: '1vh 4vw 2vh' } : undefined}
-          >
-            {/* A status, not a button: how many photos are placed */}
-            <BoothChip theme={theme} style={{ fontSize: "clamp(15px, 1.8vw, 28px)" }}>
-              {T.photosCount} {selectedIndices.length}/{totalSlots}
-            </BoothChip>
-            <div className="flex items-center gap-3">
-              {onCancel && (
-                <BoothButton theme={theme} variant="secondary" size="lg" onClick={onCancel}>
-                  {T.back}
-                </BoothButton>
-              )}
-              <BoothButton
-                theme={theme}
-                size="lg"
-                onClick={onSave}
-                disabled={selectedIndices.length < totalSlots || selectedIndices.length === 0}
-              >
-                {T.next}
-              </BoothButton>
-            </div>
-          </div>
-        </div>
-
-        {/* RIGHT column: template preview */}
-        <div
-          className={isPortrait
-            ? "shrink-0 overflow-hidden flex items-center justify-center"
-            : "col-span-1 h-full overflow-y-auto light-scroll px-8 pt-4 pb-8"
-          }
-          style={isPortrait ? { padding: '1vh 4vw', order: 1, height: '55vh' } : undefined}
-        >
-        {(() => {
-          const layoutKey = normalizedLayout;
-          const isStrip = layoutKey === "2x6" || layoutKey === "6x2";
-          const aspectStyle = {
-            aspectRatio:
-              layoutKey === "2x6" ? "2 / 6" :
-              layoutKey === "6x4" ? "6 / 4" :
-              layoutKey === "6x2" ? "6 / 2" :
-              "4 / 6",
-          };
-          const boxClass = (() => {
-            if (isPortrait) {
-              switch (layoutKey) {
-                case "2x6": return "h-[50vh] w-auto";
-                case "6x2": return "w-[60vw]";
-                case "6x4": return "w-[60vw]";
-                default:    return "h-[50vh] w-auto";
-              }
-            }
-            if (isTablet) {
-              switch (layoutKey) {
-                case "2x6": return "w-full max-w-[200px]";
-                case "6x2": return "w-full max-w-[440px]";
-                case "6x4": return "w-full max-w-[440px]";
-                default:    return "w-full max-w-[520px]";
-              }
-            }
-            switch (layoutKey) {
-              case "2x6": return "flex-none h-[75vh]";
-              case "6x2": return "flex-none w-[43vw]";
-              case "6x4": return "flex-none w-[43vw]";
-              default:    return "flex-none h-[75vh]";
-            }
-          })();
-
-          const Canvas = (
-            <div className="relative w-full h-full bg-white">
-              {template.slots.length === 0 && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center bg-gray-50">
-                  <div className="text-sm text-gray-500 font-medium">Template preview</div>
-                  <div className="text-xs text-gray-400">No slot layout saved</div>
+        // Tapping a filled slot gives its photo back.
+        const Canvas = (
+          <div className="relative w-full h-full bg-white">
+            {template.slots.length === 0 && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center bg-gray-50">
+                <div className="text-sm text-gray-500 font-medium">Template preview</div>
+                <div className="text-xs text-gray-400">No slot layout saved</div>
+              </div>
+            )}
+            {template.slots.map((slot, idx) => {
+              const photoIndex = slotAssignments[slot.id];
+              const src = Number.isFinite(photoIndex) ? photos[photoIndex] : null;
+              const slotNum = slot.slotNumber ?? idx + 1;
+              const removable = src && !slot.sourceSlotId;
+              return (
+                <div
+                  key={slot.id ?? idx}
+                  className="absolute overflow-hidden"
+                  role={removable ? "button" : undefined}
+                  aria-label={removable ? `${T.remove} ${slotNum}` : undefined}
+                  onClick={removable ? () => toggleSelection(photoIndex) : undefined}
+                  style={{
+                    left: `${slot.x * 100}%`,
+                    top: `${slot.y * 100}%`,
+                    width: `${slot.w * 100}%`,
+                    height: `${slot.h * 100}%`,
+                    transform: `rotate(${slot.rotation || 0}deg)`,
+                    transformOrigin: "center",
+                    cursor: removable ? "pointer" : "default",
+                  }}
+                >
+                  {src ? (
+                    <img src={src} className="w-full h-full object-cover" alt="" draggable={false} />
+                  ) : (
+                    // The preview is white paper, so empty slots use neutral paper tones.
+                    <div className="w-full h-full flex items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,0.05)", border: "1px dashed rgba(0,0,0,0.25)" }}>
+                      <span className="font-bold" style={{ color: "rgba(0,0,0,0.45)", fontSize: "clamp(14px, 1.6vw, 26px)" }}>{slotNum}</span>
+                    </div>
+                  )}
                 </div>
-              )}
-              {template.slots.map((slot, idx) => {
-                const photoIndex = slotAssignments[slot.id];
-                const src = Number.isFinite(photoIndex) ? photos[photoIndex] : null;
-                const slotNum = slot.slotNumber ?? idx + 1;
-                return (
-                  <div
-                    key={slot.id ?? idx}
-                    className="absolute overflow-hidden"
-                    style={{
-                      left: `${slot.x * 100}%`,
-                      top: `${slot.y * 100}%`,
-                      width: `${slot.w * 100}%`,
-                      height: `${slot.h * 100}%`,
-                      transform: `rotate(${slot.rotation || 0}deg)`,
-                      transformOrigin: "center",
-                    }}
-                  >
-                    {src ? (
-                      <img src={src} className="w-full h-full object-cover" alt="" />
-                    ) : (
-                      // The preview is white paper, so empty slots use neutral paper tones.
-                      <div className="w-full h-full flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.05)', border: '1px dashed rgba(0,0,0,0.25)' }}>
-                        <span className="text-xs font-bold" style={{ color: 'rgba(0,0,0,0.45)' }}>{slotNum}</span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          );
+              );
+            })}
+          </div>
+        );
+        const sheet = (key) => (
+          <div
+            key={key}
+            className={`relative overflow-hidden ${boxClass}`}
+            style={{ ...aspectStyle, borderRadius: 4, boxShadow: "0 18px 50px rgba(0,0,0,0.22)" }}
+          >
+            {Canvas}
+          </div>
+        );
+        // Strips print two to a sheet: tall strips side by side, wide ones stacked.
+        const print = !isStrip ? sheet("a") : (
+          <div className={`flex ${layoutKey === "2x6" ? "flex-row" : "flex-col"} items-center justify-center gap-4`}>
+            {sheet("a")}{sheet("b")}
+          </div>
+        );
 
-          if (!isStrip) {
-            return (
-              <div className="min-h-full flex items-center justify-center">
-                <div className={`relative overflow-hidden ${boxClass}`} style={{ ...aspectStyle, border: `1px solid ${theme.line}` }}>{Canvas}</div>
+        return (
+          <div className={`flex-1 min-h-0 ${isPortrait ? "flex flex-col" : "grid grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)] gap-2"}`}>
+            {/* Stage */}
+            <section className="min-h-0 min-w-0 flex items-center justify-center" style={isPortrait ? { height: "46vh" } : undefined}>
+              {print}
+            </section>
+
+            {/* Panel */}
+            <section className="min-h-0 min-w-0 flex flex-col" style={isPortrait ? { flex: 1 } : { borderLeft: `1px solid ${theme.line}` }}>
+              <div className={`shrink-0 ${isPortrait ? "px-[4vw] pt-2" : "px-7 pt-2"}`}>
+                <h2 style={{ ...TYPE.title, fontFamily: headerFont, color: brandColor }}>{T.pickTitle}</h2>
+                <p className="mt-1" style={{ ...TYPE.caption, color: theme.muted }}>{T.pickHint}</p>
+                <div className="mt-3 flex items-center gap-3" aria-live="polite">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: theme.line }}>
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{ width: `${totalSlots ? (selectedIndices.length / totalSlots) * 100 : 0}%`, backgroundColor: theme.accent }}
+                    />
+                  </div>
+                  <span className="tabular-nums" style={{ ...TYPE.caption, fontWeight: 700, color: theme.text }}>
+                    {T.chosen(selectedIndices.length, totalSlots)}
+                  </span>
+                </div>
               </div>
-            );
-          }
-          if (layoutKey === "2x6") {
-            return (
-              <div className="min-h-full flex items-center justify-center gap-6">
-                <div className={`relative overflow-hidden ${boxClass}`} style={{ ...aspectStyle, border: `1px solid ${theme.line}` }}>{Canvas}</div>
-                <div className={`relative overflow-hidden ${boxClass}`} style={{ ...aspectStyle, border: `1px solid ${theme.line}` }}>{Canvas}</div>
+
+              <div className={`flex-1 min-h-0 overflow-y-auto light-scroll ${isPortrait ? "px-[4vw] pt-3" : "px-7 pt-4"}`}>
+                <div className="grid grid-cols-3 gap-3 pb-3">
+                  {photos.map((src, i) => {
+                    const selected = selectedIndices.includes(i);
+                    const order = selected ? selectedIndices.indexOf(i) + 1 : null;
+                    const dimmed = full && !selected;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => toggleSelection(i)}
+                        aria-pressed={selected}
+                        aria-label={`${T.photo} ${i + 1}`}
+                        className="relative overflow-hidden transition active:scale-95"
+                        style={{
+                          aspectRatio: "4 / 3",
+                          borderRadius: RADIUS.tile,
+                          outline: `3px solid ${selected ? theme.accent : "transparent"}`,
+                          outlineOffset: 2,
+                          border: `1px solid ${theme.line}`,
+                          opacity: dimmed ? 0.45 : 1,
+                        }}
+                      >
+                        <img src={src} alt="" draggable={false} className="absolute inset-0 w-full h-full object-cover" />
+                        {selected && (
+                          <span
+                            className="absolute flex items-center justify-center rounded-full font-bold"
+                            style={{ top: 8, left: 8, width: 30, height: 30, fontSize: 15, backgroundColor: theme.accent, color: theme.accentText, fontFamily: buttonFont }}
+                          >
+                            {order}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            );
-          }
-          return (
-            <div className="min-h-full flex flex-col items-center justify-center gap-6">
-              <div className={`relative overflow-hidden ${boxClass}`} style={{ ...aspectStyle, border: `1px solid ${theme.line}` }}>{Canvas}</div>
-              <div className={`relative overflow-hidden ${boxClass}`} style={{ ...aspectStyle, border: `1px solid ${theme.line}` }}>{Canvas}</div>
-            </div>
-          );
-        })()}
-        </div>
-      </div>
+
+              <div className={`shrink-0 flex items-center gap-3 ${isPortrait ? "px-[4vw] pb-[2vh] pt-3" : "px-7 pb-5 pt-4"}`} style={{ borderTop: `1px solid ${theme.line}` }}>
+                {selectedIndices.length > 0 && (
+                  <BoothButton theme={theme} variant="ghost" size="lg" onClick={() => setSelectedIndices([])}>
+                    {T.clear}
+                  </BoothButton>
+                )}
+                {onCancel && (
+                  <BoothButton theme={theme} variant="secondary" size="lg" onClick={onCancel}>
+                    {T.back}
+                  </BoothButton>
+                )}
+                <div className="flex-1">
+                  <BoothButton
+                    theme={theme}
+                    size="lg"
+                    fullWidth
+                    onClick={onSave}
+                    disabled={selectedIndices.length < totalSlots || selectedIndices.length === 0}
+                  >
+                    {T.next}
+                  </BoothButton>
+                </div>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
 
     </div>
   );

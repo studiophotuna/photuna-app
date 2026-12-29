@@ -38,7 +38,9 @@ export default function ConsentScreen({ event = null, eventConfig = {}, galleryA
   const centerLogo = normalizeToFileUrl(eventConfig?.centerLogo || "");
   const selectedLogo = logo || centerLogo || "";
 
-  const eventName = appearance?.boothName ?? cfg?.eventName ?? "Studio Photuna";
+  // An empty name (saved but left blank) falls back like a missing one, so the
+  // question never reads "Allow  to capture".
+  const eventName = appearance?.boothName || cfg?.eventName || "Studio Photuna";
 
   const bgColor       = appearance?.bgColor             ?? "#000000";
   const headerFont    = appearance?.headerFont          ?? DEFAULT_APPEARANCE.headerFont ?? "Ramillas";

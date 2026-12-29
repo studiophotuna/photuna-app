@@ -101,9 +101,9 @@ CREATE OR REPLACE FUNCTION public.gallery_default_expires_at(p_user_id uuid)
 RETURNS timestamptz
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public
-AS $
+AS $$
   SELECT now() + make_interval(days => public.gallery_retention_days(coalesce(auth.uid(), p_user_id)));
-$;
+$$;
 
 -- Still referenced by nothing new, but kept consistent for anything that reads it.
 CREATE OR REPLACE FUNCTION public.gallery_effective_plan_key(p_user_id uuid)

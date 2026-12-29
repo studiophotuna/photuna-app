@@ -34,12 +34,21 @@ async function invokeFunction(name, body) {
 const PHP_AMOUNTS = { monthly: 1800, yearly: 11400, plus: 900, business: 1700 };
 
 export const validateDiscountCode = async (code, plan) => {
-  const { data: discount, error } = await supabase
-    .from('discount_codes')
-    .select('*')
-    .eq('code', String(code).trim().toUpperCase())
-    .eq('is_active', true)
+  // check_discount_code() answers for one code the buyer already has; the
+  // table itself is no longer listable (migration 040). Older databases
+  // without the function fall back to the direct read.
+  const wanted = String(code).trim().toUpperCase();
+  let { data: discount, error } = await supabase
+    .rpc('check_discount_code', { p_code: wanted })
     .maybeSingle();
+  if (error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message || ''))) {
+    ({ data: discount, error } = await supabase
+      .from('discount_codes')
+      .select('*')
+      .eq('code', wanted)
+      .eq('is_active', true)
+      .maybeSingle());
+  }
 
   if (error || !discount) return { valid: false, error: 'Code not found' };
 

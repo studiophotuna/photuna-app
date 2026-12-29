@@ -5882,10 +5882,14 @@ function startPreviewServer() {
       const fullUrl = req.url;                                     // e.g. /media/<token>/video/slot1.gif
       const rel = decodeURIComponent(fullUrl.slice(prefix.length)); // "video/slot1.gif"
 
-      // Normalize + traversal guard
       const safeRel = rel.replace(/\\/g, '/');
+      // Traversal guard. path.relative() returns an absolute path, not "..", when
+      // the target is on another drive (D:/...) or a network share (//host/...),
+      // so absolute requests are refused outright and the result is re-checked.
+      if (path.isAbsolute(safeRel) || /^[a-zA-Z]:/.test(safeRel)) return res.status(403).end();
       const abs = path.resolve(entry.dir, safeRel);
-      const inside = !path.relative(entry.dir, abs).startsWith('..');
+      const relToDir = path.relative(entry.dir, abs);
+      const inside = relToDir !== '' && !relToDir.startsWith('..') && !path.isAbsolute(relToDir);
       if (!inside) return res.status(403).end();
 
       if (!fs.existsSync(abs)) return res.status(404).end();

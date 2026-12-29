@@ -62,11 +62,13 @@ const store = {
         // Four shots fill the four-slot strip, so "skip screens with nothing to choose" can show.
         numberOfShots: 4,
         countdown: 3,
-        // Cash only, so the payment step works without a payment provider.
+        // Cash is offered next to the QR, as on a real booth with both set up.
         // ?demo&gateway=stripe&cash=0 reproduces a gateway that can't take PHP.
         business: {
           paymentEnabled: true,
-          activeProvider: new URLSearchParams(window.location.search).get("gateway") || null,
+          // Online QR payment by default, with a dummy QR (demoBooth.js). ?gateway= (empty)
+          // leaves cash only; ?gateway=stripe&cash=0 reproduces a gateway that can't take PHP.
+          activeProvider: new URLSearchParams(window.location.search).get("gateway") ?? "paymongo",
           payment: { providers: { cash: new URLSearchParams(window.location.search).get("cash") !== "0" }, cashMode: "manual" },
           pricing: { model: "perSession", pricePerSession: 150, additionalPrintPrice: 50, currency: "PHP" },
         },
@@ -93,6 +95,29 @@ const store = {
   tones: [],
   palettes: [],
 };
+// A real event's look is saved from the dashboard's Appearance page, so it always
+// carries the dashboard defaults (white, blue buttons, Inter). Without this the
+// booth would fall back to its own built-in dark theme, which no real event shows.
+const DEMO_APPEARANCE = {
+  _brandingSaved: true,
+  boothName: "Studio Photuna",
+  boothSlogan: "Ahead of the moment.",
+  headerFont: "Inter",
+  generalFont: "Inter",
+  buttonFont: "Inter",
+  headerFontColor: "#111827",
+  generalFontColor: "#374151",
+  bgColor: "#ffffff",
+  buttonBgColor: "#2563eb",
+  buttonHoverColor: "#5348ff",
+  buttonFontColor: "#ffffff",
+  backgroundType: "media",
+  logoPath: null,
+  backgroundMediaPath: null,
+  startButtonHidden: false,
+  startButtonText: "Tap to Start",
+};
+store.events = store.events.map((ev) => ({ appearance: { ...DEMO_APPEARANCE }, ...ev }));
 // Reachable from the console so a test can change a running demo booth's event.
 window.__demoStore = store;
 const ok = (extra = {}) => Promise.resolve({ ok: true, ...extra });

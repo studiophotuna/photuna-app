@@ -63,8 +63,32 @@ export function installDemoCamera() {
  * believable answers; anything else resolves to { ok: true } (or, for event
  * subscriptions, returns an unsubscribe function) so the booth keeps going.
  */
+// A QR that is plainly not a real payment: it encodes a note, not a payment
+// link, and carries a DEMO label in the middle.
+async function dummyPaymentQr(amount, currency) {
+  const QRCode = (await import("qrcode")).default;
+  const canvas = document.createElement("canvas");
+  await QRCode.toCanvas(canvas, `STUDIO PHOTUNA DEMO - NOT A REAL PAYMENT - ${currency} ${amount}`, {
+    width: 400, margin: 2, errorCorrectionLevel: "H",
+  });
+  const ctx = canvas.getContext("2d");
+  const w = 120, h = 48, x = (canvas.width - w) / 2, y = (canvas.height - h) / 2;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "#111827";
+  ctx.font = "700 26px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("DEMO", canvas.width / 2, canvas.height / 2 + 1);
+  return canvas.toDataURL("image/png");
+}
+
 export function makeDemoBoothApi(store) {
   let progressListeners = [];
+  // The pretend guest "pays" the dummy QR after a few seconds (?paydelay=ms).
+  let paymentListeners = [];
+  const payTimers = new Map();
+  const payDelay = Number(new URLSearchParams(window.location.search).get("paydelay")) || 6000;
   const known = {
     getEvents: async () => store.events,
     setEvents: async (v) => { if (Array.isArray(v)) store.events = v; return { ok: true }; },
@@ -99,8 +123,25 @@ export function makeDemoBoothApi(store) {
     recordPayment: () => ok(),
     finalizeCashPayment: () => ok(),
     chargeAdditionalPayment: () => ok(),
-    startGatewayPayment: async () => ({ ok: false, error: "Online payments aren't available in demo mode. Use cash." }),
-    cancelPayment: () => ok(),
+    startGatewayPayment: async ({ amount, currency } = {}) => {
+      const sessionId = "demo-pay-" + Date.now();
+      const qrDataUrl = await dummyPaymentQr(amount, currency || "PHP");
+      payTimers.set(sessionId, setTimeout(() => {
+        payTimers.delete(sessionId);
+        paymentListeners.forEach((cb) => cb({ provider: "paymongo", paymentId: sessionId, sourceId: sessionId }));
+      }, payDelay));
+      return { ok: true, qrDataUrl, sessionId };
+    },
+    onPaymentConfirmed: (cb) => {
+      paymentListeners.push(cb);
+      return () => { paymentListeners = paymentListeners.filter((x) => x !== cb); };
+    },
+    onPaymentFailed: () => () => {},
+    cancelPayment: ({ sessionId, sourceId } = {}) => {
+      const id = sessionId || sourceId;
+      if (payTimers.has(id)) { clearTimeout(payTimers.get(id)); payTimers.delete(id); }
+      return ok();
+    },
     enqueueOutbox: () => ok(),
     flushOutbox: () => ok(),
     getOutboxStatus: async () => ({ ok: true, pending: 0 }),

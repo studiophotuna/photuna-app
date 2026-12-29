@@ -13,6 +13,7 @@ import { LicenseCtx } from "../context/LicenseContext";
 import AdminDashboard from "../screens/AdminDashboard";
 import PhotoBooth from "../screens/PhotoBooth";
 import { installDemoCamera, makeDemoBoothApi } from "./demoBooth";
+import supabase from "../services/supabase";
 import { DEFAULT_TEMPLATES, DEFAULT_FRAMES } from "../data/defaultTemplates";
 import { DEFAULT_GUEST_EXPERIENCE, newSurveyQuestion } from "../utils/guestExperience";
 
@@ -29,6 +30,15 @@ window.fetch = (url, opts) => {
   console.warn("[demo] blocked server request:", String(url).replace(/^https?:\/\/[^/]+/, "").slice(0, 120));
   return Promise.reject(new TypeError("Demo mode: no server"));
 };
+
+// Live updates (settings sync, remote booth commands) use a realtime
+// WebSocket, which the fetch block above does not cover. Every demo visitor
+// would otherwise hold one of the project's limited realtime connections.
+// The shared client picked up the browser's WebSocket before this file ran,
+// so its realtime connection is switched off directly: channels can still be
+// created, they just never connect.
+supabase.realtime.connect = () => {};
+supabase.realtime.disconnect?.();
 
 // Templates with every built-in frame that fits their layout attached, so the
 // booth's frame step has frames to swipe through.

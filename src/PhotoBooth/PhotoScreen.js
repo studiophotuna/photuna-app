@@ -9,6 +9,7 @@ import { boothTheme, BoothChip, logoOnEveryScreen } from "../components/booth/bo
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported, pauseUsbLiveView } from "../services/usbLiveView";
 import { openCameraStream } from "../utils/camera";
+import { setStatusBarBackground } from "../utils/safeArea";
 
 
 function normalizeTemplateGuide(templateSelection) {
@@ -148,6 +149,9 @@ export default function PhotoScreen({
   const guideMaskOpacity = event?.settings?.guideMaskOpacity ?? 0.22;
 
   const capturesRef = useRef([]);
+
+  // The camera fills the screen, so the strip behind an iPad's status bar is black.
+  useEffect(() => setStatusBarBackground("#000000"), []);
 
   // Load global settings as fallback for camera config not in the event
   const [globalCameraSettings, setGlobalCameraSettings] = useState(null);

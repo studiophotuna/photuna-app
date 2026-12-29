@@ -6,8 +6,10 @@ const config: CapacitorConfig = {
   webDir: 'build',
   // iOS-specific config
   ios: {
-    // Allow the web view to respect safe areas (notch, home indicator)
-    contentInset: 'always',
+    // The web view runs edge to edge and the app keeps clear of the status bar
+    // itself (src/utils/safeArea.js + index.css). 'always' let iOS shift the
+    // page instead, and screens sat under the clock and battery.
+    contentInset: 'never',
     // Allow mixed content (http API calls during development)
     allowsLinkPreview: false,
   },

@@ -5,6 +5,22 @@ import React, {
     useRef,
     useState,
 } from "react";
+import {
+    CURATED_FONTS,
+    DEFAULT_TEXT_LAYER,
+    DEFAULT_IMAGE_LAYER,
+    isDesignLayer,
+    isPhotoSlot,
+    loadDesignFont,
+    addGoogleFont,
+    drawTextLayer,
+    textOverflow,
+    readDesignImageFile,
+    renderDesignOverlay,
+} from "../lib/templateDesign";
+
+const DESIGN_FRAME_LIMIT_MSG = "Design mode works with one frame. Turn off design mode to offer more than one.";
+const DESIGN_ENABLE_BLOCKED_MSG = "Design mode works with one frame. Untick the extra frames first.";
 
 /** ========= PRINT & UI CONSTANTS (NEW) ========= */
 const DEFAULT_SNAP_PX = 20;
@@ -121,10 +137,14 @@ export default function TemplateEditor({
     initialAttachedFrameIds = [],     // NEW: multi-attach
     initialActiveFrameId = null,      // NEW: highlighted frame
     currentEventName = null,          // names the event in the "Also add to…" option
+    initialDesign = null,             // previewMeta.design: text and image layers (design mode)
 }) {
     /** ---------- Core State ---------- */
     const [name, setName] = useState(initialName);
-    const [slots, setSlots] = useState(() => ensureSlotNumbers(initialSlots || []));
+    // Photo slots and design layers (text, images) share one list so they share
+    // every gesture: drag, resize, rotate, snap, undo, duplicate and ordering.
+    // They are split apart again on save; previewMeta.slots stays photo-only.
+    const [slots, setSlots] = useState(() => ensureSlotNumbers(seedSlots(initialSlots, initialDesign)));
     const [selection, setSelection] = useState([]);
     const [thumb, setThumbnail] = useState(initialThumb);
     const [error, setError] = useState("");
@@ -137,6 +157,16 @@ export default function TemplateEditor({
         Array.isArray(initialAttachedFrameIds) ? initialAttachedFrameIds.slice() : []
     );
     const [activeFrameId, setActiveFrameId] = useState(initialActiveFrameId ?? null);
+
+    // Design mode: text and images over the frame. Limited to one frame, because
+    // the design is laid out against that frame's artwork.
+    const [designEnabled, setDesignEnabled] = useState(!!initialDesign?.enabled);
+    const [designFonts, setDesignFonts] = useState(Array.isArray(initialDesign?.fonts) ? initialDesign.fonts : []);
+    const [frameNotice, setFrameNotice] = useState("");
+    const [designNotice, setDesignNotice] = useState("");
+    const designEnabledRef = useRef(designEnabled);
+    designEnabledRef.current = designEnabled;
+    const imageInputRef = useRef(null);
 
     // Frame attachments are seeded in the open-transition effect below, together
     // with name/slots/thumb. They must NOT be synced on prop identity: the parent
@@ -176,7 +206,11 @@ export default function TemplateEditor({
     useEffect(() => {
         if (open && !prevOpenRef.current) {
             setName(initialName);
-            setSlots(ensureSlotNumbers(initialSlots || []));
+            setSlots(ensureSlotNumbers(seedSlots(initialSlots, initialDesign)));
+            setDesignEnabled(!!initialDesign?.enabled);
+            setDesignFonts(Array.isArray(initialDesign?.fonts) ? initialDesign.fonts : []);
+            setFrameNotice("");
+            setDesignNotice("");
             setThumbnail(initialThumb);
             setLayout(initialLayout ?? "4x6");
             setPrintMode(initialPrintMode ?? "single");
@@ -291,6 +325,21 @@ export default function TemplateEditor({
     useEffect(() => {
         slotsRef.current = slots;
     }, [slots]);
+
+    // With design mode off, text and images stay in the template (and come back
+    // when it is turned on) but are neither shown nor printed.
+    const visibleItems = useMemo(
+        () => slots.filter(s => designEnabled || isPhotoSlot(s)),
+        [slots, designEnabled]
+    );
+    const photoCount = useMemo(() => slots.filter(isPhotoSlot).length, [slots]);
+    useEffect(() => {
+        if (designEnabled) return;
+        setSelection(prev => prev.filter(id => {
+            const item = slotsRef.current.find(x => x.id === id);
+            return item && isPhotoSlot(item);
+        }));
+    }, [designEnabled]);
 
     useEffect(() => {
         selectionRef.current = selection;
@@ -538,7 +587,7 @@ export default function TemplateEditor({
             if (e.key === "?") setShowShortcuts(v => !v);
             if (e.metaKey || e.ctrlKey) {
                 const k = e.key.toLowerCase();
-                if (k === "a") { e.preventDefault(); setSelection(slotsRef.current.filter(s => !s.hidden).map(s => s.id)); }
+                if (k === "a") { e.preventDefault(); setSelection(slotsRef.current.filter(s => !s.hidden && (designEnabledRef.current || isPhotoSlot(s))).map(s => s.id)); }
                 else if (k === "d") { e.preventDefault(); duplicateSelection(); }
                 else if (k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
                 else if (k === "y") { e.preventDefault(); redo(); }
@@ -579,7 +628,7 @@ export default function TemplateEditor({
     /** ---------- Actions ---------- */
     const addSlot = () => {
         const id = makeId();
-        const count = slots.length;
+        const count = slots.filter(isPhotoSlot).length;
         const offset = 0.06 * (count % 6);
 
         const baseH = 0.20;
@@ -609,6 +658,59 @@ export default function TemplateEditor({
         commitHistory();
         setSlots(prev => [...prev, newSlot]);
         setSelection([id]);
+    };
+
+    const addDesignLayer = (layer) => {
+        commitHistory();
+        setSlots(prev => [...prev, layer]);
+        setSelection([layer.id]);
+    };
+    const addText = () => {
+        addDesignLayer(fitSlot({ ...DEFAULT_TEXT_LAYER, id: makeId(), x: 0.15, y: 0.45, w: 0.7, h: 0.1, rotation: 0 }));
+    };
+    // A new image is as large as fits half the page, at its own proportions.
+    const addImageFromFile = async (file) => {
+        if (!file) return;
+        try {
+            const { src, width, height } = await readDesignImageFile(file);
+            let w = 0.5;
+            let h = (w * spec.wIn * (height / width)) / spec.hIn;
+            if (h > 0.5) { h = 0.5; w = (h * spec.hIn * (width / height)) / spec.wIn; }
+            const label = String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 40) || "Image";
+            addDesignLayer(fitSlot({ ...DEFAULT_IMAGE_LAYER, id: makeId(), name: label, src, x: (1 - w) / 2, y: (1 - h) / 2, w, h, rotation: 0 }));
+            setError("");
+        } catch (e) {
+            setError(e?.message || "The image couldn't be added.");
+        }
+    };
+    const replaceImage = async (id, file) => {
+        if (!file) return;
+        try {
+            const { src } = await readDesignImageFile(file);
+            commitHistory();
+            setSlots(prev => prev.map(x => (x.id === id ? { ...x, src } : x)));
+            setError("");
+        } catch (e) {
+            setError(e?.message || "The image couldn't be replaced.");
+        }
+    };
+
+    /** Attaching a frame: in design mode a template takes one frame only. */
+    const canAttachAnotherFrame = (frameId) =>
+        !designEnabled || attachedFrameIds.includes(frameId) || attachedFrameIds.length === 0;
+    const toggleDesignMode = () => {
+        if (designEnabled) {
+            setDesignEnabled(false);
+            setDesignNotice("");
+            return;
+        }
+        if (attachedFrameIds.length > 1) {
+            setDesignNotice(DESIGN_ENABLE_BLOCKED_MSG);
+            return;
+        }
+        setDesignNotice("");
+        setFrameNotice("");
+        setDesignEnabled(true);
     };
 
     // Move the selected slots exactly one position in `dir`.
@@ -675,7 +777,8 @@ export default function TemplateEditor({
         const clones = [];
         for (const id of selection) {
             const s = slots.find(x => x.id === id);
-            if (!s) continue;
+            // A clone shows the same guest photo as its source, so only photo slots clone.
+            if (!s || !isPhotoSlot(s)) continue;
             // Point to root source — don't chain clones from clones
             const sourceSlotId = s.sourceSlotId || s.id;
             clones.push({
@@ -1042,7 +1145,7 @@ export default function TemplateEditor({
         if (marquee) {
             const rect = marquee;
             const box = { x1: rect.x, y1: rect.y, x2: rect.x + rect.w, y2: rect.y + rect.h };
-            const ids = slots
+            const ids = visibleItems
                 .filter(s => !s.hidden)
                 .filter(s =>
                     s.x >= box.x1 && (s.x + s.w) <= box.x2 &&
@@ -1154,9 +1257,29 @@ export default function TemplateEditor({
         if (typeof onSave !== "function") { setError("Save handler missing: onSave is not a function."); return; }
         try {
             setError(""); setIsSaving(true);
+            const photoSlots = ensureSlotNumbers(slots).filter(isPhotoSlot).map(validateSlotForSave);
+            const layers = slots.filter(isDesignLayer).map(validateLayerForSave);
+            let design = null;
+            if (designEnabled || layers.length) {
+                const width = Math.round(spec.wIn * DEFAULT_DPI);
+                const height = Math.round(spec.hIn * DEFAULT_DPI);
+                let overlayDataUrl = null;
+                if (designEnabled && layers.some(l => !l.hidden)) {
+                    try {
+                        overlayDataUrl = await renderDesignOverlay(layers, width, height);
+                    } catch (e) {
+                        if (e?.code === "font_unavailable") {
+                            setError(`The font "${e.font}" couldn't be loaded, so the design can't be prepared for printing. Connect to the internet and save again, or choose another font.`);
+                            return;
+                        }
+                        throw e;
+                    }
+                }
+                design = { version: 1, enabled: designEnabled, layers, fonts: designFonts, overlayDataUrl, width, height };
+            }
             await Promise.resolve(onSave({
                 name: trimmedName,
-                previewMeta: { slots: ensureSlotNumbers(slots).map(validateSlotForSave), thumbnailDataUrl: thumb || null, layout, printMode, attachedFrameIds, activeFrameId },
+                previewMeta: { slots: photoSlots, thumbnailDataUrl: thumb || null, layout, printMode, attachedFrameIds, activeFrameId, design },
                 applyToCurrentEvent,
             }));
         } catch (saveError) {
@@ -1203,8 +1326,20 @@ export default function TemplateEditor({
     );
     const pxW = Math.round(spec.wIn * DEFAULT_DPI);
     const pxH = Math.round(spec.hIn * DEFAULT_DPI);
-    const layersTopFirst = slots.slice().reverse();
-    const slotLabel = (s) => s.name || (s.sourceSlotId ? `Slot ${s.slotNumber} · clone` : `Slot ${s.slotNumber}`);
+    const layersTopFirst = visibleItems.slice().reverse();
+    const slotLabel = (s) => {
+        if (s.kind === "text") return s.name || (String(s.text || "").replace(/\s+/g, " ").trim().slice(0, 28) || "Text");
+        if (s.kind === "image") return s.name || "Image";
+        return s.name || (s.sourceSlotId ? `Slot ${s.slotNumber} · clone` : `Slot ${s.slotNumber}`);
+    };
+    const pageCssW = canvasRect?.width || (layout === "6x4" || layout === "6x2" ? 900 : layout === "2x6" ? 300 : 600);
+    const pageCssH = canvasRect?.height || (layout === "6x4" ? 600 : layout === "6x2" ? 300 : 900);
+    const fontOptions = [...CURATED_FONTS, ...designFonts.filter(f => !CURATED_FONTS.includes(f))];
+    const addFontToTemplate = async (input) => {
+        const res = await addGoogleFont(input);
+        if (res.ok) setDesignFonts(prev => (prev.includes(res.name) || CURATED_FONTS.includes(res.name) ? prev : [...prev, res.name]));
+        return res;
+    };
     const sidePanel = (side, open) => wideEditor
         ? `flex min-h-0 flex-col overflow-y-auto bg-white dark:bg-slate-900 ${side === "left" ? "border-r" : "border-l"} border-slate-200 dark:border-slate-800`
         : `${open ? "flex" : "hidden"} absolute inset-y-0 ${side === "left" ? "left-0 border-r" : "right-0 border-l"} z-40 w-[300px] max-w-[85%] min-h-0 flex-col overflow-y-auto border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900`;
@@ -1305,14 +1440,14 @@ export default function TemplateEditor({
                                     className={`-mb-px border-b-2 pb-2 text-sm font-medium transition-colors ${leftTab === id ? "border-blue-600 text-slate-900 dark:border-blue-400 dark:text-slate-100" : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"}`}
                                 >
                                     {label}
-                                    <span className="ml-1.5 text-xs tabular-nums text-slate-400">{id === "layers" ? slots.length : attachedFrameIds.length}</span>
+                                    <span className="ml-1.5 text-xs tabular-nums text-slate-400">{id === "layers" ? visibleItems.length : attachedFrameIds.length}</span>
                                 </button>
                             ))}
                         </div>
 
                         {leftTab === "layers" ? (
                             <div className="p-2">
-                                {slots.length === 0 && (
+                                {photoCount === 0 && (
                                     <div className="px-2 py-6 text-center">
                                         <p className="text-sm text-slate-500 dark:text-slate-400">No photo slots yet.</p>
                                         <button type="button" onClick={addSlot} className={`${ED_BTN} mt-3`}>Add photo slot</button>
@@ -1327,7 +1462,7 @@ export default function TemplateEditor({
                                                 className={`group flex h-9 cursor-pointer items-center gap-2 rounded-md pl-2 pr-1 text-sm transition-colors ${isSel ? "bg-blue-50 text-blue-800 dark:bg-blue-500/15 dark:text-blue-200" : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}
                                                 onClick={() => setSelection([s.id])}
                                             >
-                                                <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[11px] font-semibold tabular-nums ${isSel ? "bg-blue-600 text-white" : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"}`}>{s.slotNumber}</span>
+                                                <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[11px] font-semibold tabular-nums ${isSel ? "bg-blue-600 text-white" : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"}`} aria-hidden="true">{s.kind === "text" ? "T" : s.kind === "image" ? <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="M2 11l3.5-3.5 3 3L11 8l3 3" /></svg> : s.slotNumber}</span>
                                                 <span className={`min-w-0 flex-1 truncate ${s.hidden ? "text-slate-400 line-through dark:text-slate-500" : ""}`}>{slotLabel(s)}</span>
                                                 <button
                                                     type="button"
@@ -1360,15 +1495,24 @@ export default function TemplateEditor({
                                         );
                                     })}
                                 </ul>
-                                {slots.length > 1 && (
-                                    <p className="px-2 pt-3 text-xs text-slate-400 dark:text-slate-500">Top of the list prints on top.</p>
+                                {visibleItems.length > 1 && (
+                                    <p className="px-2 pt-3 text-xs text-slate-400 dark:text-slate-500">
+                                        Top of the list prints on top.{designEnabled && visibleItems.some(isDesignLayer) ? " Text and images always print above the frame; photo slots below it." : ""}
+                                    </p>
                                 )}
                             </div>
                         ) : (
                             <div className="p-3">
                                 <p className="mb-3 px-1 text-xs text-slate-500 dark:text-slate-400">
-                                    Tick the frames this template offers. Click one to preview it on the page.
+                                    {designEnabled
+                                        ? "Design mode is on: this template takes one frame, which your text and images sit on."
+                                        : "Tick the frames this template offers. Click one to preview it on the page."}
                                 </p>
+                                {frameNotice && (
+                                    <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+                                        {frameNotice}
+                                    </p>
+                                )}
                                 {framesForLayout.length === 0 ? (
                                     <div className="rounded-lg border border-dashed border-slate-200 px-3 py-5 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
                                         No {layout.replace("x", "×")} frames yet. Upload one in the event's Frames section.
@@ -1384,6 +1528,8 @@ export default function TemplateEditor({
                                                     <button
                                                         type="button"
                                                         onClick={() => {
+                                                            if (!canAttachAnotherFrame(f.id)) { setFrameNotice(DESIGN_FRAME_LIMIT_MSG); return; }
+                                                            setFrameNotice("");
                                                             setActiveFrameId(f.id);
                                                             if (!isAttached) setAttachedFrameIds(prev => [...prev, f.id]);
                                                         }}
@@ -1395,6 +1541,8 @@ export default function TemplateEditor({
                                                             checked={isAttached}
                                                             onChange={(e) => {
                                                                 const checked = e.target.checked;
+                                                                if (checked && !canAttachAnotherFrame(f.id)) { setFrameNotice(DESIGN_FRAME_LIMIT_MSG); return; }
+                                                                setFrameNotice("");
                                                                 setAttachedFrameIds(prev => {
                                                                     if (checked) { if (prev.includes(f.id)) return prev; return [...prev, f.id]; }
                                                                     else { const next = prev.filter(id => id !== f.id); if (activeFrameId === f.id) setActiveFrameId(null); return next; }
@@ -1425,9 +1573,30 @@ export default function TemplateEditor({
                                 <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>
                                 Photo slot
                             </button>
+                            {designEnabled && (
+                                <>
+                                    <button type="button" onClick={addText} className={ED_BTN} title="Add text">
+                                        <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M3.5 4V3h9v1M8 3v10M6 13h4" /></svg>
+                                        Text
+                                    </button>
+                                    <button type="button" onClick={() => imageInputRef.current?.click()} className={ED_BTN} title="Add an image (PNG with transparency works best)">
+                                        <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="M2 11l3.5-3.5 3 3L11 8l3 3" /><circle cx="10.5" cy="6" r="1" /></svg>
+                                        Image
+                                    </button>
+                                    <input
+                                        ref={imageInputRef}
+                                        type="file"
+                                        accept="image/png,image/jpeg,image/webp,image/gif"
+                                        className="sr-only"
+                                        tabIndex={-1}
+                                        aria-hidden="true"
+                                        onChange={(e) => { addImageFromFile(e.target.files && e.target.files[0]); e.target.value = ""; }}
+                                    />
+                                </>
+                            )}
                             <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
                             <button type="button" onClick={duplicateSelection} disabled={!hasSel} className={ED_BTN_QUIET} title="Duplicate selection (Ctrl+D)">Duplicate</button>
-                            <button type="button" onClick={cloneSelection} disabled={!hasSel} className={ED_BTN_QUIET} title="Clone: a linked copy that shows the same photo as its source">Clone</button>
+                            <button type="button" onClick={cloneSelection} disabled={!selectedSlots.some(isPhotoSlot)} className={ED_BTN_QUIET} title="Clone: a linked copy that shows the same photo as its source">Clone</button>
                             <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
                             <button type="button" onClick={bringForward} disabled={!hasSel} className={ED_BTN_QUIET} title="Bring forward (higher layer)">Forward</button>
                             <button type="button" onClick={sendBackward} disabled={!hasSel} className={ED_BTN_QUIET} title="Send backward (lower layer)">Backward</button>
@@ -1474,7 +1643,9 @@ export default function TemplateEditor({
                                 {/* Slots */}
                                 {slots.map((s, slotIndex) => {
                                     if (s.hidden) return null;
+                                    if (isDesignLayer(s) && !designEnabled) return null;
                                     const isSel = selection.includes(s.id);
+                                    const isDesign = isDesignLayer(s);
                                     const borderCssPx = `${Math.max(1, Math.round((s.borderWidth || 0) * 100))}px`;
                                     const radiusPct = `${(s.cornerRadius || 0) * 100}%`;
                                     const shadowCss = s.shadow ? `0 2px 10px rgba(0,0,0,${s.shadow})` : "none";
@@ -1508,11 +1679,24 @@ export default function TemplateEditor({
                                                 touchAction: "none",
                                                 cursor: "move",
                                                 overflow: "visible",
-                                                zIndex: isSel ? slots.length + 20 : 1 + slotIndex,
+                                                // Photos below the frame (z <= slots.length), design above it,
+                                                // the selected item above everything so its handles stay usable.
+                                                zIndex: isSel ? slots.length * 2 + 100 : isDesign ? slots.length + 30 + slotIndex : 1 + slotIndex,
                                             }}
                                         >
+                                            {isDesign && (
+                                                <div style={{ position: "absolute", inset: 0, overflow: s.kind === "image" && s.fit === "cover" ? "hidden" : "visible", pointerEvents: "none" }}>
+                                                    {s.kind === "text" ? (
+                                                        <DesignTextCanvas layer={s} boxW={s.w * pageCssW} boxH={s.h * pageCssH} pageH={pageCssH} zoom={zoom} />
+                                                    ) : s.src ? (
+                                                        <img src={s.src} alt="" draggable={false} className="absolute inset-0 h-full w-full"
+                                                            style={{ objectFit: s.fit === "fill" ? "fill" : s.fit === "cover" ? "cover" : "contain", opacity: s.opacity ?? 1 }} />
+                                                    ) : null}
+                                                    {!isSel && <div className="absolute inset-0 rounded-sm outline outline-1 outline-dashed outline-blue-400/0 group-hover:outline-blue-400/70" />}
+                                                </div>
+                                            )}
                                             {/* Inner div: clips photo/overlay/number to the slot boundary */}
-                                            <div style={{
+                                            {!isDesign && <div style={{
                                                 position: "absolute",
                                                 inset: 0,
                                                 overflow: "hidden",
@@ -1542,7 +1726,7 @@ export default function TemplateEditor({
                                                         {s.slotNumber}{s.sourceSlotId ? " ↗" : ""}
                                                     </span>
                                                 </div>
-                                            </div>
+                                            </div>}
 
                                             {/* Selection ring + handles — outside the inner clip, visible above frame overlay */}
                                             {isSel && !s.locked && (
@@ -1550,7 +1734,7 @@ export default function TemplateEditor({
                                                     <div style={{
                                                         position: "absolute", inset: 0,
                                                         border: "2px solid #2563eb",
-                                                        borderRadius: radiusPct,
+                                                        borderRadius: isDesign ? 0 : radiusPct,
                                                         pointerEvents: "none",
                                                     }} />
                                                     <div className="absolute left-1/2 top-0 bottom-0 w-px bg-blue-500/40 pointer-events-none" />
@@ -1716,13 +1900,16 @@ export default function TemplateEditor({
                             <>
                                 <div className="flex h-10 flex-shrink-0 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
                                     <h2 className="truncate text-sm font-semibold">
-                                        {selection.length === 1 && selectedSlots[0] ? slotLabel(selectedSlots[0]) : `${selection.length} slots selected`}
+                                        {selection.length === 1 && selectedSlots[0] ? slotLabel(selectedSlots[0]) : `${selection.length} items selected`}
                                     </h2>
                                     {selection.length === 1 && selectedSlots[0]?.locked && <span className="text-xs text-slate-500 dark:text-slate-400">Locked</span>}
                                 </div>
                                 <PropertiesPanel
                                     slots={slots}
                                     selection={selection}
+                                    fontOptions={fontOptions}
+                                    onAddFont={addFontToTemplate}
+                                    onReplaceImage={replaceImage}
                                     unit={rulerUnit}
                                     spec={spec}
                                     onAlign={alignSelection}
@@ -1764,12 +1951,40 @@ export default function TemplateEditor({
                                         <dt className="text-slate-500 dark:text-slate-400">Output</dt>
                                         <dd className="text-right tabular-nums">{pxW} × {pxH} px at {DEFAULT_DPI} dpi</dd>
                                         <dt className="text-slate-500 dark:text-slate-400">Photo slots</dt>
-                                        <dd className="text-right tabular-nums">{slots.length}</dd>
+                                        <dd className="text-right tabular-nums">{photoCount}</dd>
                                         <dt className="text-slate-500 dark:text-slate-400">Frames</dt>
                                         <dd className="text-right tabular-nums">{attachedFrameIds.length} attached</dd>
                                     </dl>
                                     <p className="mt-4 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                                         Select a slot on the page, or in Layers, to set its position and style.
+                                    </p>
+                                </section>
+                                <section className="border-b border-slate-200 px-4 py-4 dark:border-slate-800">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <h3 className="text-sm font-semibold" id="designModeLabel">Design mode</h3>
+                                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Add your own text and images on top of the frame.</p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={designEnabled}
+                                            aria-labelledby="designModeLabel"
+                                            onClick={toggleDesignMode}
+                                            className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${designEnabled ? "bg-blue-600" : "bg-slate-300 dark:bg-slate-600"} ${ED_FOCUS}`}
+                                        >
+                                            <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${designEnabled ? "translate-x-5" : "translate-x-0.5"}`} />
+                                        </button>
+                                    </div>
+                                    {designNotice && (
+                                        <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{designNotice}</p>
+                                    )}
+                                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                                        {designEnabled
+                                            ? "Use Text and Image in the toolbar. This template takes one frame while design mode is on."
+                                            : slots.some(isDesignLayer)
+                                                ? "Your text and images are kept but don't print while design mode is off."
+                                                : "Works with one frame, or none."}
                                     </p>
                                 </section>
                                 <section className="px-4 py-4">
@@ -1798,7 +2013,7 @@ export default function TemplateEditor({
                                             </button>
                                         )}
                                     </div>
-                                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Re-apply the template after changing its thumbnail for it to take effect.</p>
+                                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Events already using this template are updated when you save.</p>
                                 </section>
                             </>
                         )}
@@ -1810,8 +2025,11 @@ export default function TemplateEditor({
 }
 
 /** ---------- Subcomponents ---------- */
-function PropertiesPanel({ slots, selection, onChange, unit, spec, onAlign, onDelete }) {
+function PropertiesPanel({ slots, selection, onChange, unit, spec, onAlign, onDelete, fontOptions = [], onAddFont, onReplaceImage }) {
     const selected = selection.map(id => slots.find(s => s.id === id)).filter(Boolean);
+    const allPhoto = selected.every(isPhotoSlot);
+    const allText = selected.length > 0 && selected.every(s => s.kind === "text");
+    const allImage = selected.length > 0 && selected.every(s => s.kind === "image");
 
     const mixed = (getter) => {
         const first = getter(selected[0]);
@@ -1896,7 +2114,7 @@ function PropertiesPanel({ slots, selection, onChange, unit, spec, onAlign, onDe
                         onCommit={v => onChange({ h: clamp01(v / pageH) })} />
                     <NumField label="↻" title="Rotation" unit="°" value={mixed(s => s.rotation || 0)} step={1} decimals={0} min={-180} max={180}
                         onCommit={v => onChange({ rotation: v })} />
-                    <select
+                    {allPhoto && <select
                         value={mixed(s => s.aspectLock || "") ?? ""}
                         onChange={e => onChange({ aspectLock: e.target.value || null })}
                         aria-label="Aspect ratio"
@@ -1906,7 +2124,7 @@ function PropertiesPanel({ slots, selection, onChange, unit, spec, onAlign, onDe
                         <option value="3x2">3 × 2</option>
                         <option value="2x3">2 × 3</option>
                         <option value="1x1">1 × 1</option>
-                    </select>
+                    </select>}
                 </div>
                 <p className="text-xs text-slate-400 dark:text-slate-500">Arrow keys in a field step it; Shift for 10×.</p>
             </EdSection>
@@ -1925,6 +2143,39 @@ function PropertiesPanel({ slots, selection, onChange, unit, spec, onAlign, onDe
                 </EdSection>
             )}
 
+            {allText && (
+                <TextLayerFields
+                    layer={selected[0]}
+                    multiple={selected.length > 1}
+                    mixed={mixed}
+                    onChange={onChange}
+                    fontOptions={fontOptions}
+                    onAddFont={onAddFont}
+                    spec={spec}
+                    sliderField={sliderField}
+                    colorField={colorField}
+                    toggleField={toggleField}
+                    selCls={selCls}
+                    lbl={lbl}
+                />
+            )}
+
+            {allImage && (
+                <EdSection title="Image">
+                    {selected.length === 1 && (
+                        <label className={`${ED_BTN} w-full cursor-pointer`}>
+                            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only"
+                                onChange={(e) => { onReplaceImage?.(selected[0].id, e.target.files && e.target.files[0]); e.target.value = ""; }} />
+                            Replace image
+                        </label>
+                    )}
+                    {toggleField("Fit", mixed(s => s.fit || "contain"), v => onChange({ fit: v }),
+                        [["contain", "Contain"], ["cover", "Cover"], ["fill", "Stretch"]])}
+                    {sliderField("Opacity", mixed(s => s.opacity ?? 1), n => onChange({ opacity: clamp01(n) }), 0, 1, 0.05, dec)}
+                </EdSection>
+            )}
+
+            {allPhoto && <>
             <EdSection title="Border and shape">
                 {sliderField("Border", toPct(mixed(s => s.borderWidth || 0)), n => onChange({ borderWidth: clamp01(n / 100) }), 0, 10, 0.1, pct)}
                 {colorField("Colour", mixed(s => s.borderColor || "#9ca3af"), v => onChange({ borderColor: v }), "#9ca3af")}
@@ -1947,10 +2198,11 @@ function PropertiesPanel({ slots, selection, onChange, unit, spec, onAlign, onDe
                 {toggleField("Fit", mixed(s => s.fit || "cover"), v => onChange({ fit: v }),
                     [["cover", "Cover"], ["contain", "Contain"]])}
             </EdSection>
+            </>}
 
             <div className="px-4 py-4">
                 <button type="button" onClick={onDelete} className={`${ED_BTN} w-full text-red-600 hover:border-red-200 hover:bg-red-50 dark:text-red-400 dark:hover:border-red-900 dark:hover:bg-red-950/40`}>
-                    {selected.length > 1 ? `Delete ${selected.length} slots` : "Delete slot"}
+                    {selected.length > 1 ? `Delete ${selected.length} ${allPhoto ? "slots" : "items"}` : allText ? "Delete text" : allImage ? "Delete image" : "Delete slot"}
                     <kbd className="ml-auto font-sans text-xs text-slate-400">Del</kbd>
                 </button>
             </div>
@@ -2126,11 +2378,157 @@ function GuideY({ value }) {
 }
 
 /** ---------- Utilities ---------- */
+/** The editor's working list: the photo slots, then the design layers above them. */
+function seedSlots(slots, design) {
+    const photos = (Array.isArray(slots) ? slots : []).filter(isPhotoSlot);
+    const layers = Array.isArray(design?.layers) ? design.layers.filter(isDesignLayer) : [];
+    return [...photos, ...layers.map(l => ({ ...l }))];
+}
+
+/** A design layer as stored: geometry made safe, editor-only fields dropped. */
+function validateLayerForSave(layer) {
+    // eslint-disable-next-line no-unused-vars
+    const { slotNumber, sourceSlotId, ...rest } = layer || {};
+    return {
+        ...rest,
+        x: clamp01(Number.isFinite(layer?.x) ? layer.x : 0),
+        y: clamp01(Number.isFinite(layer?.y) ? layer.y : 0),
+        w: clamp01(Number.isFinite(layer?.w) ? layer.w : 0.2),
+        h: clamp01(Number.isFinite(layer?.h) ? layer.h : 0.1),
+        rotation: Number.isFinite(layer?.rotation) ? layer.rotation : 0,
+        opacity: clamp01(Number.isFinite(layer?.opacity) ? layer.opacity : 1),
+    };
+}
+
+/**
+ * A text layer drawn with the same code that prepares it for printing, so the
+ * editor shows exactly what will print (wrapping, spacing and all).
+ */
+function DesignTextCanvas({ layer, boxW, boxH, pageH, zoom = 1 }) {
+    const ref = useRef(null);
+    const [fontTick, setFontTick] = useState(0);
+    const [spill, setSpill] = useState({ x: 0, y: 0 });
+    useEffect(() => {
+        let alive = true;
+        loadDesignFont(layer.fontFamily || "Inter").then(() => { if (alive) setFontTick(t => t + 1); });
+        return () => { alive = false; };
+    }, [layer.fontFamily]);
+    useEffect(() => {
+        const c = ref.current;
+        if (!c) return;
+        const ratio = Math.min(4, Math.max(1, (window.devicePixelRatio || 1) * (zoom || 1)));
+        const ctx = c.getContext("2d");
+        // The canvas reaches past the box by however far the text does, so the
+        // editor shows every line the print will carry.
+        const over = textOverflow(ctx, layer, boxW, boxH, pageH);
+        if (over.x !== spill.x || over.y !== spill.y) setSpill(over);
+        c.width = Math.max(1, Math.round((boxW + over.x * 2) * ratio));
+        c.height = Math.max(1, Math.round((boxH + over.y * 2) * ratio));
+        ctx.setTransform(ratio, 0, 0, ratio, over.x * ratio, over.y * ratio);
+        ctx.clearRect(-over.x, -over.y, boxW + over.x * 2, boxH + over.y * 2);
+        drawTextLayer(ctx, layer, boxW, boxH, pageH);
+    }, [layer, boxW, boxH, pageH, zoom, fontTick, spill.x, spill.y]);
+    return (
+        <canvas
+            ref={ref}
+            aria-hidden="true"
+            style={{ position: "absolute", left: -spill.x, top: -spill.y, width: boxW + spill.x * 2, height: boxH + spill.y * 2 }}
+        />
+    );
+}
+
+/** Text settings: wording, font (with any Google font), size, style, colour. */
+function TextLayerFields({ layer, multiple, mixed, onChange, fontOptions, onAddFont, spec, sliderField, colorField, toggleField, selCls, lbl }) {
+    const [adding, setAdding] = useState(false);
+    const [fontInput, setFontInput] = useState("");
+    const [fontMsg, setFontMsg] = useState("");
+    const [busy, setBusy] = useState(false);
+    // Size is shown in points: a fraction of the page height, in a 72-pt inch.
+    const ptPerRel = spec.hIn * 72;
+    const family = mixed(s => s.fontFamily || "Inter");
+    const submitFont = async () => {
+        setBusy(true);
+        setFontMsg("");
+        const res = await onAddFont?.(fontInput);
+        setBusy(false);
+        if (res?.ok) {
+            onChange({ fontFamily: res.name });
+            setFontInput("");
+            setAdding(false);
+        } else {
+            setFontMsg(res?.reason || "That font couldn't be added.");
+        }
+    };
+    return (
+        <EdSection title="Text">
+            {!multiple && (
+                <textarea
+                    value={layer.text ?? ""}
+                    onChange={e => onChange({ text: e.target.value })}
+                    rows={3}
+                    aria-label="Text"
+                    className="w-full resize-y rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+            )}
+            <label className="flex items-center gap-2">
+                <span className={lbl}>Font</span>
+                <select
+                    value={family || ""}
+                    onChange={e => {
+                        if (e.target.value === "__add__") { setAdding(true); return; }
+                        onChange({ fontFamily: e.target.value });
+                    }}
+                    className={selCls}
+                    style={{ fontFamily: family ? `"${family}", sans-serif` : undefined }}
+                >
+                    {family === "" && <option value="">Mixed</option>}
+                    {fontOptions.map(f => <option key={f} value={f} style={{ fontFamily: `"${f}", sans-serif` }}>{f}</option>)}
+                    {family && !fontOptions.includes(family) && <option value={family}>{family}</option>}
+                    <option value="__add__">Add a Google font…</option>
+                </select>
+            </label>
+            {adding && (
+                <div className="space-y-1.5 rounded-md border border-slate-200 p-2 dark:border-slate-700">
+                    <label className="block text-xs text-slate-500 dark:text-slate-400" htmlFor="googleFontName">
+                        Any font from fonts.google.com, typed as it appears there.
+                    </label>
+                    <div className="flex gap-1.5">
+                        <input
+                            id="googleFontName"
+                            value={fontInput}
+                            onChange={e => setFontInput(e.target.value)}
+                            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); submitFont(); } if (e.key === "Escape") setAdding(false); }}
+                            placeholder="e.g. Allura"
+                            className="h-8 min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <button type="button" onClick={submitFont} disabled={busy || !fontInput.trim()} className={ED_BTN}>{busy ? "Checking…" : "Add"}</button>
+                        <button type="button" onClick={() => { setAdding(false); setFontMsg(""); }} className={ED_BTN_QUIET}>Cancel</button>
+                    </div>
+                    {fontMsg && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{fontMsg}</p>}
+                </div>
+            )}
+            {sliderField("Size", mixed(s => Math.round((s.fontSizeRel ?? 0.05) * ptPerRel)), n => onChange({ fontSizeRel: n / ptPerRel }), 4, 160, 1, v => `${v} pt`)}
+            {toggleField("Weight", mixed(s => (Number(s.fontWeight) >= 600 ? "bold" : "regular")), v => onChange({ fontWeight: v === "bold" ? 700 : 400 }),
+                [["regular", "Regular"], ["bold", "Bold"]])}
+            {toggleField("Style", mixed(s => (s.italic ? "italic" : "normal")), v => onChange({ italic: v === "italic" }),
+                [["normal", "Upright"], ["italic", "Italic"]])}
+            {toggleField("Align", mixed(s => s.align || "center"), v => onChange({ align: v }),
+                [["left", "Left"], ["center", "Centre"], ["right", "Right"]])}
+            {colorField("Colour", mixed(s => s.color || "#111827"), v => onChange({ color: v }), "#111827")}
+            {sliderField("Spacing", mixed(s => Math.round((s.letterSpacingRel || 0) * ptPerRel * 10) / 10), n => onChange({ letterSpacingRel: n / ptPerRel }), 0, 20, 0.5, v => `${v} pt`)}
+            {sliderField("Lines", mixed(s => s.lineHeight ?? 1.2), n => onChange({ lineHeight: n }), 0.8, 2, 0.05, v => (typeof v === "number" ? v.toFixed(2) : v))}
+            {sliderField("Opacity", mixed(s => s.opacity ?? 1), n => onChange({ opacity: clamp01(n) }), 0, 1, 0.05, v => (typeof v === "number" ? v.toFixed(2) : v))}
+        </EdSection>
+    );
+}
+
 function ensureSlotNumbers(slots) {
-    // First pass: number primary (non-clone) slots sequentially
+    // First pass: number primary (non-clone) photo slots sequentially. Design
+    // layers (text, images) have no number: they are not filled with photos.
     let count = 0;
     const idToNumber = {};
     const withPrimary = slots.map(s => {
+        if (isDesignLayer(s)) return s;
         if (!s.sourceSlotId) {
             count++;
             idToNumber[s.id] = count;
@@ -2140,7 +2538,7 @@ function ensureSlotNumbers(slots) {
     });
     // Second pass: give clone slots the same slotNumber as their source
     return withPrimary.map(s => {
-        if (!s.sourceSlotId) return s;
+        if (isDesignLayer(s) || !s.sourceSlotId) return s;
         return { ...s, slotNumber: idToNumber[s.sourceSlotId] ?? 0 };
     });
 }

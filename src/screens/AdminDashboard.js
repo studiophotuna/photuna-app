@@ -4042,15 +4042,34 @@ This cannot be undone.`
 
     let nextEvents = null;
 
+    // Events keep their own copy of each applied template, and the booth reads
+    // that copy. Saving an edit refreshes it in every event already using the
+    // template, so slot changes and designs reach the booth without re-applying.
+    if (editingTemplate && templateRef) {
+      let changed = false;
+      const refreshed = events.map((e) => {
+        if (!e.appliedTemplates?.some((t) => t.id === templateRef.id)) return e;
+        changed = true;
+        return {
+          ...e,
+          appliedTemplates: e.appliedTemplates.map((t) =>
+            t.id === templateRef.id ? { ...t, name: templateRef.name, previewMeta: templateRef.previewMeta } : t
+          ),
+        };
+      });
+      if (changed) nextEvents = refreshed;
+    }
+
     if (payload.applyToCurrentEvent && currentEvent && templateRef) {
-      const ev = JSON.parse(JSON.stringify(currentEvent));
+      const base = nextEvents ?? events;
+      const ev = JSON.parse(JSON.stringify(base.find((e) => e.id === currentEvent.id) ?? currentEvent));
       ev.appliedTemplates = ev.appliedTemplates ?? [];
 
       if (!ev.appliedTemplates.find((x) => x.id === templateRef.id)) {
         ev.appliedTemplates.push(templateRef);
       }
 
-      nextEvents = events.map((e) => (e.id === ev.id ? ev : e));
+      nextEvents = base.map((e) => (e.id === ev.id ? ev : e));
     }
 
     await persistAll({
@@ -13500,6 +13519,7 @@ This cannot be undone.`
                               frames={frames}
                               initialAttachedFrameIds={initialAttachedFrameIds}
                               initialActiveFrameId={initialActiveFrameId}
+                              initialDesign={editingTemplate?.previewMeta?.design ?? null}
                               backgroundUrl={backgroundFromAttached}
                               currentEventName={currentEvent?.name || null}
                               onSave={handleSaveTemplatePayload}

@@ -9,6 +9,7 @@ import { useLayout } from "../utils/useLayout";
 import { boothTheme, BoothTopBar, BoothTimer, TYPE, SCREEN_MOTION, logoOnEveryScreen } from "../components/booth/boothUi";
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported } from "../services/usbLiveView";
+import { templateDesignOverlay } from "../lib/templateDesign";
 
 /* --------------------------- Responsive SVG icons --------------------------- */
 const PhotoStripVertical = () => (
@@ -69,7 +70,7 @@ const PostcardLandscape = () => (
  * instead of an abstract thumbnail.
  */
 const SAMPLE_PHOTO = `${process.env.PUBLIC_URL || ""}/tone-preview.jpg`;
-function TemplateSample({ slots, layout, overlaySrc, sizeClass }) {
+function TemplateSample({ slots, layout, overlaySrc, designSrc, sizeClass }) {
   const aspect = { "2x6": "2 / 6", "6x4": "6 / 4", "6x2": "6 / 2" }[layout] || "4 / 6";
   return (
     <div
@@ -94,6 +95,9 @@ function TemplateSample({ slots, layout, overlaySrc, sizeClass }) {
       ))}
       {overlaySrc && (
         <img src={overlaySrc} alt="" draggable={false} className="absolute inset-0 w-full h-full pointer-events-none" style={{ objectFit: "fill" }} />
+      )}
+      {designSrc && (
+        <img src={designSrc} alt="" draggable={false} className="absolute inset-0 w-full h-full pointer-events-none" style={{ objectFit: "fill" }} />
       )}
     </div>
   );
@@ -471,7 +475,8 @@ export default function TemplateScreen({
       .map((fid) => frames.find((f) => f?.id === fid)?.previews?.[layoutKey]?.originalDataUrl)
       .find(Boolean) || null;
     const photoCount = slots.filter((sl) => !sl.sourceSlotId).length;
-    return { id, name, layout, thumbSrc, icon, slots, overlaySrc, photoCount };
+    const designSrc = templateDesignOverlay(tpl);
+    return { id, name, layout, thumbSrc, icon, slots, overlaySrc, designSrc, photoCount };
   };
 
   const finalTemplates =
@@ -688,6 +693,7 @@ export default function TemplateScreen({
                         slots={tpl.slots}
                         layout={String(tpl.layout || "4x6").toLowerCase()}
                         overlaySrc={tpl.overlaySrc}
+                        designSrc={tpl.designSrc}
                         sizeClass={["6x4", "6x2"].includes(String(tpl.layout).toLowerCase()) ? "w-[92%]" : "h-[92%]"}
                       />
                     ) : (

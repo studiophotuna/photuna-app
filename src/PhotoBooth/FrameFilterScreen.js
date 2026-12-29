@@ -8,6 +8,7 @@ import { DEFAULT_APPEARANCE } from "../utils/appearance";
 import { useLayout } from "../utils/useLayout";
 import { applyLutToPixels, renderLutPreview, resolveCustomSpec } from "../utils/toneSpec";
 import { GATEWAY_SUPPORTED_CURRENCIES } from "../lib/gatewayCurrencies";
+import { templateDesignOverlay, mergeOverlays } from "../lib/templateDesign";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, panelStyle, selectionStyle, logoOnEveryScreen } from "../components/booth/boothUi";
 
 /* ---------------------------- Helpers ---------------------------- */
@@ -302,6 +303,22 @@ async function overlayForMotion(src, layout) {
   }
 }
 
+/**
+ * The motion clip takes one overlay. With a template design (text and images,
+ * design mode) the design is laid over the frame first; without one this is
+ * exactly overlayForMotion.
+ */
+async function motionOverlay(frameSrc, designSrc, layout) {
+  if (!designSrc) return overlayForMotion(frameSrc, layout);
+  const [w, h] = MOTION_OVERLAY_SIZE[String(layout || "").toLowerCase()] || [1200, 1800];
+  try {
+    return await mergeOverlays(frameSrc, designSrc, w, h);
+  } catch (err) {
+    console.warn("[motion] design overlay could not be prepared:", err?.message || err);
+    return overlayForMotion(frameSrc, layout);
+  }
+}
+
 /* ---------------------------- Compose Print Image ---------------------------- */
 
 async function composePrintImage({
@@ -313,6 +330,7 @@ async function composePrintImage({
   slots,
   photos,
   watermark = false,
+  designOverlay = null, // template design (design mode): drawn over the frame
 }) {
   function loadImage(src) {
     return new Promise((resolve, reject) => {
@@ -631,6 +649,13 @@ async function composePrintImage({
         // Stretch to full area; switch to contain/cover math if desired
         ctx.drawImage(ovImg, 0, 0, areaW, areaH);
       }
+    }
+
+    // Template design (text and images) above the frame. Drawn per strip, so a
+    // 2x6 or 6x2 strip doubled onto its sheet carries it on both copies.
+    if (designOverlay) {
+      const designImg = await loadImage(designOverlay);
+      ctx.drawImage(designImg, 0, 0, areaW, areaH);
     }
 
     if (watermark) {
@@ -1107,6 +1132,10 @@ export default function FrameFilterScreen({
     }
   }, [framesToShow, frameId]);
 
+  // Text and images the operator added to this template (design mode), as one
+  // transparent image prepared when the template was saved. Null otherwise.
+  const designOverlay = useMemo(() => templateDesignOverlay(templateSelection), [templateSelection]);
+
   const activeFrame = useMemo(() => {
     // If nothing is attached/selected, return null to represent "no frame".
     const entry = framesToShow.find(f => f.id === frameId);
@@ -1566,6 +1595,7 @@ export default function FrameFilterScreen({
         slots: template.slots,
         photos,
         watermark,
+        designOverlay,
       });
 
       composedBurst = await composeBurstPrintImage({
@@ -1604,7 +1634,7 @@ export default function FrameFilterScreen({
               activeFrame?.useBgColor
                 ? (pickedBgHex || activeFrame?.selectedColor || activeFrame?.bgHexes?.[0] || "#ffffff")
                 : (activeFrame?.color || "#ffffff"),
-            frameOverlayDataUrl: await overlayForMotion(activeFrame?.overlay?.[normalizedLayout], normalizedLayout),
+            frameOverlayDataUrl: await motionOverlay(activeFrame?.overlay?.[normalizedLayout], designOverlay, normalizedLayout),
             qrImage: qr,
             quantity: 1,
             pricing: {
@@ -1665,7 +1695,7 @@ export default function FrameFilterScreen({
             activeFrame?.useBgColor
               ? (pickedBgHex || activeFrame?.selectedColor || activeFrame?.bgHexes?.[0] || "#ffffff")
               : (activeFrame?.color || "#ffffff"),
-          frameOverlayDataUrl: await overlayForMotion(activeFrame?.overlay?.[normalizedLayout], normalizedLayout),
+          frameOverlayDataUrl: await motionOverlay(activeFrame?.overlay?.[normalizedLayout], designOverlay, normalizedLayout),
           qrImage: qr,
           quantity: 1,
           pricing: {
@@ -1779,7 +1809,7 @@ export default function FrameFilterScreen({
             activeFrame?.useBgColor
               ? (pickedBgHex || activeFrame?.selectedColor || activeFrame?.bgHexes?.[0] || "#ffffff")
               : (activeFrame?.color || "#ffffff"),
-          frameOverlayDataUrl: await overlayForMotion(activeFrame?.overlay?.[normalizedLayout], normalizedLayout),
+          frameOverlayDataUrl: await motionOverlay(activeFrame?.overlay?.[normalizedLayout], designOverlay, normalizedLayout),
           qrImage: qr,
           quantity,
           pricing: {
@@ -1974,6 +2004,9 @@ export default function FrameFilterScreen({
           >
             {Canvas}
             {OverlayImg}
+            {designOverlay && (
+              <img src={designOverlay} alt="" draggable={false} className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 6, objectFit: "fill" }} />
+            )}
           </div>
         );
         // Strips print two to a sheet: tall strips side by side, wide ones stacked.

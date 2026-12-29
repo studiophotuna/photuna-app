@@ -443,7 +443,7 @@ const SettingReadout = ({ children }) => (
   <span className="text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-300">{children}</span>
 );
 
-const DEFAULT_SCREEN_TIMERS = {
+export const DEFAULT_SCREEN_TIMERS = {
   template: 60,
   payment: 90,
   retake: 30,

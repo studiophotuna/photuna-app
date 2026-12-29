@@ -10,7 +10,7 @@ import React, { useState } from "react";
 import { HashRouter } from "react-router-dom";
 import { AuthCtx } from "../context/AuthContext";
 import { LicenseCtx } from "../context/LicenseContext";
-import AdminDashboard from "../screens/AdminDashboard";
+import AdminDashboard, { DEFAULT_SCREEN_TIMERS } from "../screens/AdminDashboard";
 import PhotoBooth from "../screens/PhotoBooth";
 import { installDemoCamera, makeDemoBoothApi } from "./demoBooth";
 import supabase from "../services/supabase";
@@ -85,7 +85,6 @@ const store = {
         appMode: "business",
         // Four shots fill the four-slot strip, so "skip screens with nothing to choose" can show.
         numberOfShots: 4,
-        countdown: 3,
         // Cash is offered next to the QR, as on a real booth with both set up.
         // ?demo&gateway=stripe&cash=0 reproduces a gateway that can't take PHP.
         business: {
@@ -141,7 +140,15 @@ const DEMO_APPEARANCE = {
   startButtonHidden: false,
   startButtonText: "Tap to Start",
 };
-store.events = store.events.map((ev) => ({ appearance: { ...DEMO_APPEARANCE }, ...ev }));
+// Saving an event from the dashboard stores its countdown and screen timers;
+// the demo events were never saved, so the booth fell back to its much
+// shorter built-in timers. Give them what a newly saved event gets.
+const DEMO_TIMING = { countdown: 5, screenTimers: { ...DEFAULT_SCREEN_TIMERS } };
+store.events = store.events.map((ev) => ({
+  appearance: { ...DEMO_APPEARANCE },
+  ...ev,
+  settings: { ...DEMO_TIMING, ...(ev.settings || {}) },
+}));
 // Reachable from the console so a test can change a running demo booth's event.
 window.__demoStore = store;
 const ok = (extra = {}) => Promise.resolve({ ok: true, ...extra });
@@ -163,7 +170,8 @@ Object.assign(bridge, {
   setCurrentEventId: () => ok(),
   getActiveMain: async () => null,
   getMetaFlag: async () => true,
-  getAccountPreferences: async () => ({ ok: true, preferences: { theme: "system", desktopNotifications: false, autosave: false } }),
+  // Light mode for everyone, whatever the visitor's system setting.
+  getAccountPreferences: async () => ({ ok: true, preferences: { theme: "light", desktopNotifications: false, autosave: false } }),
   saveAccountPreferences: () => ok(),
 });
 

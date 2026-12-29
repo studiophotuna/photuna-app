@@ -10129,14 +10129,15 @@ This cannot be undone.`
                 aria-expanded="false"
                 className={`flex h-11 w-11 items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 ${FOCUS_VISIBLE}`}
               >
-                <img src={process.env.PUBLIC_URL + "/logo512.png"} alt="" className="h-9 w-9 dark:brightness-0 dark:invert" />
+                {/* The app icon is a coloured tile, so dark mode swaps to the light tile instead of inverting it. */}
+                <img src={process.env.PUBLIC_URL + "/logo512.png"} alt="" className="h-9 w-9 dark:hidden" />
+                <img src={process.env.PUBLIC_URL + "/icon-light-512.png"} alt="" className="hidden h-9 w-9 dark:block" />
               </button>
             ) : (
-              <img
-                src={process.env.PUBLIC_URL + "/logo512.png"}
-                alt=""
-                className="h-9 w-9 flex-shrink-0 dark:brightness-0 dark:invert"
-              />
+              <>
+                <img src={process.env.PUBLIC_URL + "/logo512.png"} alt="" className="h-9 w-9 flex-shrink-0 dark:hidden" />
+                <img src={process.env.PUBLIC_URL + "/icon-light-512.png"} alt="" className="hidden h-9 w-9 flex-shrink-0 dark:block" />
+              </>
             )}
             <img
               src={process.env.PUBLIC_URL + "/logo-dark.png"}

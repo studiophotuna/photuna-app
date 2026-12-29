@@ -726,10 +726,10 @@ export default function PaymentScreen({
               {!paymentConfirmed && (
                 <ol className="mt-5 w-full grid gap-2 text-left" style={{ maxWidth: 420, fontFamily: generalFont }}>
                   {qrSteps.map((step, i) => (
-                    <li key={step} className="flex items-center gap-3" style={{ ...TYPE.body, color: theme.text }}>
+                    <li key={step} className="flex items-start gap-3" style={{ ...TYPE.body, color: theme.text }}>
                       <span
                         className="shrink-0 inline-flex items-center justify-center rounded-full"
-                        style={{ width: 26, height: 26, fontSize: 13, fontWeight: 700, border: `1px solid ${theme.line}`, color: theme.muted }}
+                        style={{ width: 26, height: 26, marginTop: "max(0px, calc((1lh - 26px) / 2))", fontSize: 13, fontWeight: 700, border: `1px solid ${theme.line}`, color: theme.muted }}
                         aria-hidden="true"
                       >
                         {i + 1}

@@ -3,7 +3,8 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs-extra');
-const mime = require('mime');
+// mime v4 is an ES module; require() hands back { default: mime }.
+const mime = require('mime').default || require('mime');
 
 function indexSessionByToken(dataRoot) {
   const map = new Map();

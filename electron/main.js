@@ -11,7 +11,8 @@ const store = require("./store");
 const os = require("os");
 const fssync = require("fs");
 const express = require('express');
-const mime = require('mime');
+// mime v4 is an ES module; require() hands back { default: mime }.
+const mime = require('mime').default || require('mime');
 const { HealthMonitor } = require('./healthMonitor');
 const ffmpegPath = require('ffmpeg-static');
 const ffmpeg = require('fluent-ffmpeg');

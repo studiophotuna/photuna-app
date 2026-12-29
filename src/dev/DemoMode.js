@@ -14,7 +14,9 @@ import AdminDashboard from "../screens/AdminDashboard";
 import PhotoBooth from "../screens/PhotoBooth";
 import { installDemoCamera, makeDemoBoothApi } from "./demoBooth";
 import supabase from "../services/supabase";
-import { DEFAULT_TEMPLATES, DEFAULT_FRAMES } from "../data/defaultTemplates";
+import { SIGNATURE_DESIGNS, buildSignatureTemplate, buildSignatureFrame, signatureFrameId } from "../lib/signatureCollection";
+import demoLogo from "./demo-assets/logo-dark.png";
+import demoWelcomeBackground from "./demo-assets/welcome-paper.jpg";
 import { DEFAULT_GUEST_EXPERIENCE, newSurveyQuestion } from "../utils/guestExperience";
 
 // The server is unavailable by design here: fail its requests straight away
@@ -27,6 +29,8 @@ window.fetch = (url, opts) => {
   const sig = String(url).match(/\/storage\/v1\/object\/(?:authenticated\/)?signature-frames\/v1\/[^/]+\/([^/?]+)/);
   const sigDir = new URLSearchParams(window.location.search).get("sigdir");
   if (sig && sigDir) return realFetch(`${sigDir}/${sig[1]}`);
+  // Otherwise the demo's own half-resolution copies (see SIGNATURE_DEMO_URLS).
+  if (sig && SIGNATURE_DEMO_URLS[sig[1]]) return realFetch(SIGNATURE_DEMO_URLS[sig[1]]);
   console.warn("[demo] blocked server request:", String(url).replace(/^https?:\/\/[^/]+/, "").slice(0, 120));
   return Promise.reject(new TypeError("Demo mode: no server"));
 };
@@ -40,15 +44,25 @@ window.fetch = (url, opts) => {
 supabase.realtime.connect = () => {};
 supabase.realtime.disconnect?.();
 
-// Templates with every built-in frame that fits their layout attached, so the
-// booth's frame step has frames to swipe through.
-const DEMO_TEMPLATES = DEFAULT_TEMPLATES.map((tpl) => ({
-  ...tpl,
-  previewMeta: {
-    ...tpl.previewMeta,
-    attachedFrameIds: DEFAULT_FRAMES.filter((f) => f.previews?.[tpl.previewMeta?.layout]).map((f) => f.id),
-  },
-}));
+// Booth screens pass media paths through normalizeToFileUrl(), which turns a
+// relative path into file://. Full http(s) URLs pass through unchanged.
+const absoluteUrl = (u) => new URL(u, window.location.href).href;
+
+// The Signature Collection, at half resolution: sharp on screen, not print
+// quality, so the public demo does not give the paid files away. Copies live in
+// ./signature-demo (made from the collection's 2x6/4x6/6x2/6x4 folders).
+const signatureFiles = require.context("./signature-demo", false, /\.png$/);
+const SIGNATURE_DEMO_URLS = Object.fromEntries(
+  signatureFiles.keys().map((k) => [k.replace("./", ""), absoluteUrl(signatureFiles(k))])
+);
+const SIG_TEMPLATES = SIGNATURE_DESIGNS.map(buildSignatureTemplate);
+const SIG_FRAMES = SIGNATURE_DESIGNS
+  .map((d) => buildSignatureFrame(d, SIGNATURE_DEMO_URLS[d.storagePath.split("/").pop()]))
+  .filter((fr) => Object.values(fr.previews)[0]?.originalDataUrl);
+const sigTemplates = (keys) => SIG_TEMPLATES.filter((t) => keys.some((k) => t.id === `sig-${k}`));
+const sigFrames = (keys) => SIG_FRAMES.filter((fr) => keys.some((k) => fr.id === signatureFrameId({ key: k })));
+const CORPORATE_DESIGNS = ["65-slate", "56-classic", "70-elegance", "59-midnight", "53-disco", "67-holiday"];
+const WEDDING_DESIGNS = ["52-vows", "57-merlot", "70-elegance", "64-bow"];
 
 const now = Date.now();
 const day = 86400000;
@@ -94,14 +108,14 @@ const store = {
           },
         },
       },
-      appliedTemplates: DEMO_TEMPLATES.slice(0, 3), appliedFrames: DEFAULT_FRAMES },
+      appliedTemplates: sigTemplates(CORPORATE_DESIGNS), appliedFrames: sigFrames(CORPORATE_DESIGNS) },
     { id: "demo-2", name: "Santos–Reyes Wedding", date: iso(-1), created: iso(-20), sessions: mkSessions(42, 1),
-      settings: { appMode: "rental" }, appliedTemplates: DEMO_TEMPLATES.slice(0, 2), appliedFrames: [] },
+      settings: { appMode: "rental" }, appliedTemplates: sigTemplates(WEDDING_DESIGNS), appliedFrames: sigFrames(WEDDING_DESIGNS) },
     { id: "demo-3", name: "Dela Cruz Debut", date: iso(21), created: iso(-5), sessions: [], settings: {}, appliedTemplates: [], appliedFrames: [] },
     { id: "demo-4", name: "BGC Pop-up Market", date: iso(-35), created: iso(-50), sessions: mkSessions(9, 2), settings: {}, appliedTemplates: [], appliedFrames: [] },
   ],
-  templates: DEMO_TEMPLATES,
-  frames: DEFAULT_FRAMES,
+  templates: SIG_TEMPLATES,
+  frames: SIG_FRAMES,
   tones: [],
   palettes: [],
 };
@@ -122,8 +136,8 @@ const DEMO_APPEARANCE = {
   buttonHoverColor: "#5348ff",
   buttonFontColor: "#ffffff",
   backgroundType: "media",
-  logoPath: null,
-  backgroundMediaPath: null,
+  logoPath: absoluteUrl(demoLogo),
+  backgroundMediaPath: absoluteUrl(demoWelcomeBackground),
   startButtonHidden: false,
   startButtonText: "Tap to Start",
 };

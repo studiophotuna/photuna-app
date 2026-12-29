@@ -233,7 +233,7 @@ export const capacitorShim = {
     if (!Array.isArray(templates)) return templates;
     // Strip Windows file:// / C:\ thumbnail paths — they don't resolve on iPad;
     // TemplateScreen falls back to tpl.icon when thumbSrc is null.
-    const webSafe = (v) => !v || v.startsWith('https://') || v.startsWith('http://') || v.startsWith('data:');
+    const webSafe = (v) => !v || (typeof v === 'string' && (v.startsWith('https://') || v.startsWith('http://') || v.startsWith('data:')));
     return templates.map(t => ({ ...t, thumbSrc: webSafe(t?.thumbSrc) ? t.thumbSrc : null }));
   },
   setTemplates: async (templates, ctx) => prefSet('templates', templates, ctx?.userId ?? await getUserId()),
@@ -392,7 +392,7 @@ export const capacitorShim = {
       )).flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
 
       // Upload to the shared Supabase Storage bucket
-      const { finalUrl, photoUrls } = await uploadSessionImages({
+      const uploaded = await uploadSessionImages({
         eventId,
         sessionId: sid,
         finalBlob,
@@ -402,7 +402,17 @@ export const capacitorShim = {
       // Deterministic slug: eventId prefix + session fragment + timestamp
       const slug = `${String(eventId).replace(/-/g, '').slice(0, 12)}-${String(sid).replace(/-/g, '').slice(0, 8)}-${Date.now().toString(36)}`;
 
-      await saveGalleryRecord({ slug, eventId, sessionId: sid, finalUrl, photoUrls });
+      const { finalUrl } = uploaded;
+      await saveGalleryRecord({
+        slug,
+        eventId,
+        sessionId: sid,
+        finalUrl,
+        photoUrls: uploaded.photoUrls,
+        finalPath: uploaded.finalPath,
+        photoPaths: uploaded.photoPaths,
+        urlsExpireAt: uploaded.urlsExpireAt,
+      });
 
       const qrUrl = `https://gallery.studiophotuna.com/gallery/${slug}`;
       return { ok: true, slug, qrUrl, finalUrl };
@@ -833,8 +843,11 @@ export const capacitorShim = {
         return { ok: true, enabled: true };
       case 'app:should-auto-resume-kiosk':
         return { shouldResume: false };
-      case 'startup:set':
+      // No folder picker on iPad. Return null, not { ok: true }: the dashboard
+      // stores whatever comes back as the storage path string.
       case 'storage:select':
+        return null;
+      case 'startup:set':
       case 'storage:cleanup':
       case 'storage:delete-stored-photos':
       case 'log:export':

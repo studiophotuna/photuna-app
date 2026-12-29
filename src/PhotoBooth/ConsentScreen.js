@@ -138,6 +138,11 @@ export default function ConsentScreen({ event = null, eventConfig = {}, galleryA
 
   const showLogo = logoOnEveryScreen(event);
   const twoUp = !isPortrait;
+  // Portrait stacks everything in one column: the intro spans the same width
+  // as the heading, and the buttons are sized to the width, not the much
+  // taller viewport (8vh made them ~94px tall on an iPad).
+  const introWidth = isPortrait ? "64ch" : "42ch";
+  const buttonHeight = isPortrait ? "clamp(60px, 7.5vw, 84px)" : "clamp(58px, 8vh, 92px)";
 
   return (
     <motion.div
@@ -202,14 +207,14 @@ export default function ConsentScreen({ event = null, eventConfig = {}, galleryA
                 Allow {eventName} to capture and print your photo?
               </h1>
 
-              <p style={{ ...TYPE.body, color: theme.muted, margin: 0, maxWidth: "42ch" }}>
+              <p style={{ ...TYPE.body, color: theme.muted, margin: 0, maxWidth: introWidth }}>
                 {galleryAvailable
                   ? "Take a few photos, get them printed, and open your own gallery link afterwards. Here is exactly what happens to them."
                   : "Take a few photos and get them printed here at the booth. Here is exactly what happens to them."}
               </p>
 
               {!twoUp ? null : (
-                <p style={{ ...TYPE.caption, color: theme.muted, margin: 0, opacity: 0.75, maxWidth: "42ch" }}>
+                <p style={{ ...TYPE.caption, color: theme.muted, margin: 0, opacity: 0.75, maxWidth: introWidth }}>
                   {disclaimer
                     ? "By tapping Allow you consent to photo capture and storage as described, and to the terms shown."
                     : "By tapping Allow you consent to photo capture and storage as described."}
@@ -356,7 +361,7 @@ export default function ConsentScreen({ event = null, eventConfig = {}, galleryA
                 size="lg"
                 fullWidth
                 onClick={onDecline}
-                style={{ minHeight: "clamp(58px, 8vh, 92px)", order: twoUp ? 0 : 1 }}
+                style={{ minHeight: buttonHeight, order: twoUp ? 0 : 1 }}
               >
                 Don&rsquo;t allow
               </BoothButton>
@@ -367,7 +372,7 @@ export default function ConsentScreen({ event = null, eventConfig = {}, galleryA
                 fullWidth
                 onClick={handleAccept}
                 disabled={mustAgree && !agreed}
-                style={{ minHeight: "clamp(58px, 8vh, 92px)", order: twoUp ? 1 : 0 }}
+                style={{ minHeight: buttonHeight, order: twoUp ? 1 : 0 }}
               >
                 {mustAgree && !agreed ? "Tick the box to continue" : "Allow"}
               </BoothButton>

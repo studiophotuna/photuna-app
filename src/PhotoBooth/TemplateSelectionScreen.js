@@ -427,7 +427,7 @@ export default function TemplateSelectionScreen({
 
   return (
     <div
-      className="w-full h-screen overflow-hidden flex flex-col p-3"
+      className={`w-full h-screen overflow-hidden flex flex-col ${isPortrait ? "" : "p-3"}`}
       style={{ backgroundColor: appearance.bgColor || "#ffffff", color: bodyColor, fontFamily: uiFont }}
     >
 
@@ -539,7 +539,9 @@ export default function TemplateSelectionScreen({
               </div>
 
               <div className={`flex-1 min-h-0 overflow-y-auto light-scroll ${isPortrait ? "px-[4vw] pt-3" : "px-7 pt-4"}`}>
-                <div className="grid grid-cols-3 gap-3 pb-3">
+                {/* Portrait: up to four shots sit in one row, so none is left
+                    alone on a second row behind the Next bar. */}
+                <div className={`grid ${isPortrait && photos.length <= 4 ? "grid-cols-4" : "grid-cols-3"} gap-3 pb-3`}>
                   {photos.map((src, i) => {
                     const selected = selectedIndices.includes(i);
                     const order = selected ? selectedIndices.indexOf(i) + 1 : null;

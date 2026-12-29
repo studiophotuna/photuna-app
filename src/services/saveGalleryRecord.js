@@ -13,21 +13,30 @@ export async function saveGalleryRecord({
   photoPaths = [],
   urlsExpireAt = null,
 }) {
-  // Gallery rows are owner-scoped (migrations 025 and 040), so the row must
-  // name the signed-in operator or the insert is refused.
-  const { data: authData } = await supabase.auth.getUser();
-  const ownerUserId = authData?.user?.id ?? null;
-  if (!ownerUserId) throw new Error("Sign in again to save this gallery.");
+  // Galleries are owner-scoped (migration 040): an insert without
+  // owner_user_id = auth.uid() is rejected, so the iPad never got a gallery.
+  const { data: { session } = {} } = await supabase.auth.getSession();
+  const ownerUserId = session?.user?.id;
+  if (!ownerUserId) throw new Error("Sign in to save the gallery.");
+
+  // Same plan-aware retention the Windows booth uses; the database caps it too.
+  let expiresAt = null;
+  try {
+    const { data: expiryTs, error: expiryErr } = await supabase
+      .rpc("gallery_default_expires_at", { p_user_id: ownerUserId });
+    if (!expiryErr && expiryTs) expiresAt = expiryTs;
+  } catch { /* fall back below */ }
+  if (!expiresAt) expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
   const payload = {
     slug,
-    owner_user_id: ownerUserId,
     event_id: eventId,
     session_id: sessionId,
+    owner_user_id: ownerUserId,
     final_url: finalUrl,
     final_video_url: finalVideoUrl,
     photo_urls: Array.isArray(photoUrls) ? photoUrls : [],
-    expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    expires_at: expiresAt,
     // Paths allow the server to regenerate signed URLs when they expire
     final_path: finalPath,
     final_video_path: finalVideoPath,

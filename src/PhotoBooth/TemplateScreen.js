@@ -11,6 +11,8 @@ import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported } from "../services/usbLiveView";
 import { templateDesignOverlay } from "../lib/templateDesign";
 
+const PORTRAIT_PAGE_SIZE = 4;
+
 /* --------------------------- Responsive SVG icons --------------------------- */
 const PhotoStripVertical = () => (
   <svg
@@ -333,7 +335,8 @@ export default function TemplateScreen({
     const updateItemsPerView = () => {
       const width = window.innerWidth;
 
-      if (width >= 1280) setItemsPerView(4); // desktop
+      if (isPortrait) setItemsPerView(PORTRAIT_PAGE_SIZE); // one 2×2 page
+      else if (width >= 1280) setItemsPerView(4); // desktop
       else if (width >= 768) setItemsPerView(2);
       else setItemsPerView(1);
     };
@@ -342,7 +345,7 @@ export default function TemplateScreen({
     window.addEventListener("resize", updateItemsPerView);
 
     return () => window.removeEventListener("resize", updateItemsPerView);
-  }, []);
+  }, [isPortrait]);
 
   const currentEvent = loadedEvent ?? event ?? null;
 
@@ -520,9 +523,23 @@ export default function TemplateScreen({
 
   const totalPages = Math.max(1, Math.ceil(finalTemplates.length / itemsPerView));
 
+  // Portrait shows the templates as whole 2×2 pages that always fit the screen.
+  const portraitPages = useMemo(() => {
+    const pages = [];
+    for (let i = 0; i < finalTemplates.length; i += PORTRAIT_PAGE_SIZE) {
+      pages.push(finalTemplates.slice(i, i + PORTRAIT_PAGE_SIZE));
+    }
+    return pages;
+  }, [finalTemplates]);
+
   const getPageStartPositions = () => {
     const el = carouselRef.current;
     if (!el) return [];
+
+    // Portrait scrolls vertically through whole pages; landscape scrolls sideways.
+    if (isPortrait) {
+      return Array.from(el.querySelectorAll("[data-template-page]")).map((page) => page.offsetTop);
+    }
 
     const cards = Array.from(el.querySelectorAll("[data-template-card]"));
     if (!cards.length) return [];
@@ -545,7 +562,7 @@ export default function TemplateScreen({
       return;
     }
 
-    const currentScroll = el.scrollLeft;
+    const currentScroll = isPortrait ? el.scrollTop : el.scrollLeft;
 
     let closestIndex = 0;
     let closestDistance = Infinity;
@@ -573,7 +590,7 @@ export default function TemplateScreen({
     setActiveIndex(safeIndex);
 
     el.scrollTo({
-      left: pageStarts[safeIndex],
+      [isPortrait ? "top" : "left"]: pageStarts[safeIndex],
       behavior: "smooth",
     });
   };
@@ -611,7 +628,7 @@ export default function TemplateScreen({
       el.removeEventListener("scroll", handleScroll);
       window.removeEventListener("resize", handleResize);
     };
-  }, [finalTemplates.length, itemsPerView, totalPages]);
+  }, [finalTemplates.length, itemsPerView, totalPages, isPortrait]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   /* ------------------------------ Background media ------------------------------ */
@@ -631,6 +648,66 @@ export default function TemplateScreen({
       </div>
     );
   }
+
+  const renderTemplateCard = (tpl) => (
+    <button
+      key={tpl.id}
+      data-template-card
+      onClick={() => {
+        onSelect(tpl);
+        if (typeof onApplyTemplate === "function") onApplyTemplate(tpl);
+      }}
+      className={`${isPortrait ? "w-full h-full min-h-0 p-2" : "flex-shrink-0 snap-start w-[26vw] min-w-[240px] max-w-[460px] p-3"} flex flex-col items-center group touch-manipulation rounded-xl focus:outline-none focus-visible:ring-4`}
+      style={{ backgroundColor: "transparent" }}
+    >
+      <div
+        className={`flex justify-center w-full ${isPortrait ? "flex-1 min-h-0 items-end" : "h-[52vh] items-center"} transition-transform duration-200 group-active:scale-[0.97]`}
+      >
+        {tpl.slots.length > 0 ? (
+          <TemplateSample
+            slots={tpl.slots}
+            layout={String(tpl.layout || "4x6").toLowerCase()}
+            overlaySrc={tpl.overlaySrc}
+            designSrc={tpl.designSrc}
+            sizeClass={["6x4", "6x2"].includes(String(tpl.layout).toLowerCase()) ? "w-[92%]" : "h-[92%]"}
+          />
+        ) : (
+          // No slots saved with the template: its uploaded thumbnail, or a layout icon.
+          <div className={`pointer-events-none flex items-center justify-center ${["6x4", "6x2"].includes(String(tpl.layout).toLowerCase()) ? "w-[92%]" : "h-[92%]"}`}>
+            {tpl.thumbSrc ? (
+              <img
+                src={tpl.thumbSrc}
+                alt={tpl.name}
+                className="max-w-full max-h-full object-contain"
+                style={{ border: `1px solid ${theme.line}`, borderRadius: 6 }}
+              />
+            ) : (
+              <div className="w-full h-full">{tpl.icon}</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div
+        className="text-center transition-opacity group-hover:opacity-100"
+        style={{
+          ...TYPE.body,
+          fontWeight: 600,
+          marginTop: "clamp(10px, 1.6vh, 18px)",
+          fontFamily: generalFont,
+          color: theme.text,
+          opacity: 0.9,
+        }}
+      >
+        {tpl.name}
+      </div>
+      {tpl.photoCount > 0 && (
+        <div style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted, marginTop: 2 }}>
+          {tpl.photoCount} {tpl.photoCount === 1 ? t.photo : t.photos}
+        </div>
+      )}
+    </button>
+  );
 
   return (
     <motion.div
@@ -667,72 +744,32 @@ export default function TemplateScreen({
           {/* Carousel */}
           <div
             ref={carouselRef}
-            className={`template-carousel flex-1 min-h-0 ${isPortrait ? "flex flex-col overflow-y-auto overflow-x-hidden" : "flex items-center overflow-x-auto overflow-y-hidden snap-x snap-mandatory px-8 sm:px-12 lg:px-16"} [scrollbar-width:none] [-ms-overflow-style:none]`}
-            style={{ WebkitOverflowScrolling: "touch", scrollBehavior: "smooth", ...(isPortrait ? { padding: '1vh 4vw' } : { paddingTop: '1rem', paddingBottom: '1rem' }) }}
+            className={`template-carousel flex-1 min-h-0 ${isPortrait ? "overflow-y-auto overflow-x-hidden snap-y snap-mandatory" : "flex items-center overflow-x-auto overflow-y-hidden snap-x snap-mandatory px-8 sm:px-12 lg:px-16"} [scrollbar-width:none] [-ms-overflow-style:none]`}
+            style={{ WebkitOverflowScrolling: "touch", scrollBehavior: "smooth", ...(isPortrait ? { padding: '0 4vw' } : { paddingTop: '1rem', paddingBottom: '1rem' }) }}
           >
             <div
-              className={`flex gap-6 sm:gap-8 lg:gap-10 ${isPortrait ? "flex-wrap justify-center items-start" : "items-center"}`}
-              style={isPortrait ? { margin: 'auto 0' } : { margin: '0 auto' }}
+              className={isPortrait ? "flex flex-col h-full" : "flex gap-6 sm:gap-8 lg:gap-10 items-center"}
+              style={isPortrait ? undefined : { margin: '0 auto' }}
             >
-              {finalTemplates.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  data-template-card
-                  onClick={() => {
-                    onSelect(tpl);
-                    if (typeof onApplyTemplate === "function") onApplyTemplate(tpl);
-                  }}
-                  className={`flex-shrink-0 snap-start ${isPortrait ? "w-[40vw]" : "w-[26vw] min-w-[240px] max-w-[460px]"} flex flex-col items-center group touch-manipulation rounded-xl p-3 focus:outline-none focus-visible:ring-4`}
-                  style={{ backgroundColor: "transparent" }}
-                >
-                  <div
-                    className={`flex items-center justify-center w-full ${isPortrait ? "h-[34vh]" : "h-[52vh]"} transition-transform duration-200 group-active:scale-[0.97]`}
-                  >
-                    {tpl.slots.length > 0 ? (
-                      <TemplateSample
-                        slots={tpl.slots}
-                        layout={String(tpl.layout || "4x6").toLowerCase()}
-                        overlaySrc={tpl.overlaySrc}
-                        designSrc={tpl.designSrc}
-                        sizeClass={["6x4", "6x2"].includes(String(tpl.layout).toLowerCase()) ? "w-[92%]" : "h-[92%]"}
-                      />
-                    ) : (
-                      // No slots saved with the template: its uploaded thumbnail, or a layout icon.
-                      <div className={`pointer-events-none flex items-center justify-center ${["6x4", "6x2"].includes(String(tpl.layout).toLowerCase()) ? "w-[92%]" : "h-[92%]"}`}>
-                        {tpl.thumbSrc ? (
-                          <img
-                            src={tpl.thumbSrc}
-                            alt={tpl.name}
-                            className="max-w-full max-h-full object-contain"
-                            style={{ border: `1px solid ${theme.line}`, borderRadius: 6 }}
-                          />
-                        ) : (
-                          <div className="w-full h-full">{tpl.icon}</div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <div
-                    className="text-center transition-opacity group-hover:opacity-100"
-                    style={{
-                      ...TYPE.body,
-                      fontWeight: 600,
-                      marginTop: "clamp(10px, 1.6vh, 18px)",
-                      fontFamily: generalFont,
-                      color: theme.text,
-                      opacity: 0.9,
-                    }}
-                  >
-                    {tpl.name}
-                  </div>
-                  {tpl.photoCount > 0 && (
-                    <div style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted, marginTop: 2 }}>
-                      {tpl.photoCount} {tpl.photoCount === 1 ? t.photo : t.photos}
+              {isPortrait
+                ? portraitPages.map((page, pageIndex) => (
+                    <div
+                      key={pageIndex}
+                      data-template-page
+                      className="grid grid-cols-2 gap-4 sm:gap-6 snap-start"
+                      style={{
+                        flex: "0 0 100%",
+                        minHeight: 0,
+                        // A short last page keeps half-height cards, centred, so
+                        // it does not leave the lower half of the screen empty.
+                        gridTemplateRows: page.length > 2 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 50%)",
+                        alignContent: page.length > 2 ? "stretch" : "center",
+                      }}
+                    >
+                      {page.map(renderTemplateCard)}
                     </div>
-                  )}
-                </button>
-              ))}
+                  ))
+                : finalTemplates.map(renderTemplateCard)}
             </div>
           </div>
 

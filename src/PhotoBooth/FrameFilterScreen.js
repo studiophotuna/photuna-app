@@ -9,7 +9,7 @@ import { useLayout } from "../utils/useLayout";
 import { applyLutToPixels, renderLutPreview, resolveCustomSpec } from "../utils/toneSpec";
 import { GATEWAY_SUPPORTED_CURRENCIES } from "../lib/gatewayCurrencies";
 import { templateDesignOverlay, mergeOverlays } from "../lib/templateDesign";
-import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, panelStyle, selectionStyle, logoOnEveryScreen } from "../components/booth/boothUi";
+import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, logoOnEveryScreen } from "../components/booth/boothUi";
 
 /* ---------------------------- Helpers ---------------------------- */
 function formatMoney(amount = 0, currency = "PHP") {
@@ -2232,148 +2232,277 @@ export default function FrameFilterScreen({
       })()}
 
       {/* ---------------- Extra copies invoice + payment popup ---------------- */}
-      {popupOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-          <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.18 }}
-            className="w-[520px] max-w-[92vw] p-6"
-            style={{ ...panelStyle(theme), backgroundColor: theme.bg, color: theme.text, fontFamily: generalFont }}
+      {popupOpen && (() => {
+        const tl = /^(tl|fil|tagalog)/i.test(String(langCode || ""));
+        const success = "#16a34a";
+        const extraCount = Math.max(0, quantity - 1);
+        const showTabs = hasCashProvider && gatewayConfigured;
+        const sideBySidePopup = !isPortrait && Boolean(paymentMethod);
+        const tabs = [
+          { key: "gateway", label: tl ? "I-scan para magbayad" : "Scan to pay", enabled: gatewayCurrencyMatch },
+          { key: "cash", label: "Cash", enabled: true },
+        ];
+        const row = (label, value, strong = false) => (
+          <div className="flex items-baseline justify-between gap-4" style={{ fontSize: 15 }}>
+            <span style={{ color: strong ? theme.text : theme.muted, fontWeight: strong ? 600 : 400 }}>{label}</span>
+            <span style={{ color: theme.text, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{value}</span>
+          </div>
+        );
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            style={{ backgroundColor: "rgba(0,0,0,0.55)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)" }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="extra-copies-title"
           >
-            {/* Header */}
-            <div className="flex items-start justify-between mb-4">
-              <div>
-                <h2 style={{ ...TYPE.title, fontFamily: headerFont, color: theme.text }}>Invoice</h2>
-                <p style={{ ...TYPE.caption, color: theme.muted, marginTop: 4 }}>First print is already paid. Pay only for extra copies.</p>
-              </div>
-              <button type="button" onClick={closePopup} aria-label="Close" className="text-xl leading-none" style={{ color: theme.muted }}>✕</button>
-            </div>
-
-            {/* Invoice summary */}
-            <div className="p-4 space-y-2 text-sm mb-4" style={panelStyle(theme, { borderRadius: 14 })}>
-              <div className="flex justify-between">
-                <span style={{ color: theme.muted }}>Per extra print</span>
-                <span className="font-semibold">{formatMoney(unitPrice, currency)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span style={{ color: theme.muted }}>Extra copies</span>
-                <span className="font-semibold">{Math.max(0, quantity - 1)}</span>
-              </div>
-              <div className="flex justify-between pt-2" style={{ borderTop: `1px solid ${theme.line}` }}>
-                <span className="font-bold">Additional fee</span>
-                <span className="font-bold">{formatMoney(additionalFee, currency)}</span>
-              </div>
-            </div>
-
-            {/* Method picker — shown when both are available (gateway may be disabled by currency) */}
-            {hasCashProvider && gatewayConfigured && (
-              <div className="flex gap-2 mb-4">
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.2, ease: "easeOut" }}
+              className="w-full overflow-y-auto"
+              style={{
+                maxWidth: sideBySidePopup ? 920 : 560,
+                maxHeight: "92vh",
+                backgroundColor: theme.light ? "#ffffff" : "#111111",
+                color: theme.text,
+                fontFamily: generalFont,
+                borderRadius: 24,
+                border: `1px solid ${theme.line}`,
+                boxShadow: "0 30px 80px -30px rgba(0,0,0,0.5)",
+                padding: "clamp(20px, 3vh, 32px)",
+              }}
+            >
+              {/* Header */}
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h2 id="extra-copies-title" style={{ ...TYPE.title, fontFamily: headerFont, color: theme.text }}>
+                    {tl ? "Bayad sa dagdag na kopya" : "Pay for extra copies"}
+                  </h2>
+                  <p style={{ ...TYPE.caption, color: theme.muted, marginTop: 6 }}>{t.invoiceHint}</p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => selectPopupMethod("cash")}
-                  className="flex-1 py-2.5 rounded-full text-sm font-semibold transition-colors"
-                  style={selectionStyle(theme, paymentMethod === "cash")}
+                  onClick={closePopup}
+                  aria-label={tl ? "Isara" : "Close"}
+                  className="shrink-0 inline-flex items-center justify-center rounded-full touch-manipulation"
+                  style={{ width: 44, height: 44, border: `1px solid ${theme.line}`, color: theme.text }}
                 >
-                  Cash
-                </button>
-                <button
-                  type="button"
-                  onClick={() => gatewayCurrencyMatch && selectPopupMethod("gateway")}
-                  disabled={!gatewayCurrencyMatch}
-                  title={!gatewayCurrencyMatch ? `${gatewayLabel} does not support ${currency}` : undefined}
-                  className={`flex-1 py-2.5 rounded-full text-sm font-semibold transition-colors ${!gatewayCurrencyMatch ? "opacity-40 cursor-not-allowed" : ""}`}
-                  style={selectionStyle(theme, gatewayCurrencyMatch && paymentMethod === "gateway")}
-                >
-                  <span>{gatewayLabel}</span>
-                  {!gatewayCurrencyMatch && (
-                    <span className="block text-xs font-normal opacity-70">Currency not supported</span>
-                  )}
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
                 </button>
               </div>
-            )}
 
-            {/* Gateway: QR code panel */}
-            {paymentMethod === "gateway" && (
-              <div className="flex flex-col items-center text-center gap-3 py-2">
-                <p className="text-sm" style={{ color: theme.muted }}>Scan the QR code with your banking app to pay.</p>
+              {/* Landscape: invoice on the left, payment on the right, so it fits a 768px screen. */}
+              <div
+                className={sideBySidePopup ? "grid items-start" : ""}
+                style={sideBySidePopup ? { gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", columnGap: 28 } : undefined}
+              >
+                <div className="min-w-0">
+              {/* Invoice */}
+              <div className="mt-5 space-y-2.5" style={{ padding: "16px 18px", borderRadius: 16, border: `1px solid ${theme.line}`, backgroundColor: theme.surface }}>
+                {row(tl ? "Mga kopyang ipi-print" : "Copies to print", quantity)}
+                {row(tl ? "Unang print" : "First print", tl ? "Bayad na" : "Included")}
+                {row(
+                  tl ? `Dagdag na kopya (${extraCount} × ${formatMoney(unitPrice, currency)})` : `Extra copies (${extraCount} × ${formatMoney(unitPrice, currency)})`,
+                  formatMoney(additionalFee, currency)
+                )}
+                <div style={{ height: 1, backgroundColor: theme.line, margin: "6px 0 4px" }} />
+                <div className="flex items-baseline justify-between gap-4">
+                  <span style={{ ...TYPE.caption, color: theme.muted, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600 }}>
+                    {tl ? "Kabuuang babayaran" : "Amount due"}
+                  </span>
+                  <span style={{ ...TYPE.title, color: theme.text, fontVariantNumeric: "tabular-nums" }}>{formatMoney(additionalFee, currency)}</span>
+                </div>
+              </div>
+
+              {/* Method choice — shown when both are available (gateway may be disabled by currency) */}
+              {showTabs && (
                 <div
-                  className="flex items-center justify-center rounded-2xl"
-                  style={{ width: 220, height: 220, backgroundColor: "#fff", border: `1px solid ${theme.line}` }}
+                  role="tablist"
+                  aria-label={tl ? "Paraan ng bayad" : "Payment method"}
+                  className="mt-5 grid grid-cols-2 gap-1 p-1"
+                  style={{ borderRadius: 999, border: `1px solid ${theme.line}` }}
                 >
-                  {popupPaymentConfirmed ? (
-                    <div className="flex flex-col items-center gap-2">
-                      <svg className="w-14 h-14 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
-                      <span className="text-green-600 font-bold text-sm">Payment confirmed!</span>
-                    </div>
-                  ) : popupQrLoading ? (
-                    <div className="flex flex-col items-center gap-2">
-                      <BoothSpinner theme={theme} size={40} />
-                      <span className="text-gray-400 text-xs">Generating QR…</span>
-                    </div>
-                  ) : popupQrError ? (
-                    <div className="flex flex-col items-center gap-2 px-4">
-                      <span className="text-red-500 text-xs font-medium">{popupQrError}</span>
+                  {tabs.map((tab) => {
+                    const active = tab.enabled && paymentMethod === tab.key;
+                    return (
                       <button
+                        key={tab.key}
                         type="button"
-                        onClick={() => { popupQrActiveRef.current = false; setPopupQrError(null); setPopupQrDataUrl(null); }}
-                        className="text-xs underline"
-                        style={{ color: theme.accent }}
+                        role="tab"
+                        aria-selected={active}
+                        disabled={!tab.enabled}
+                        onClick={() => tab.enabled && selectPopupMethod(tab.key)}
+                        title={!tab.enabled ? `${gatewayLabel} does not support ${currency}` : undefined}
+                        className="touch-manipulation transition-colors disabled:cursor-not-allowed"
+                        style={{
+                          minHeight: 48,
+                          borderRadius: 999,
+                          fontFamily: buttonFont,
+                          fontSize: 15,
+                          fontWeight: 600,
+                          opacity: tab.enabled ? 1 : 0.45,
+                          backgroundColor: active ? theme.selectedBg : "transparent",
+                          color: active ? theme.selectedText : theme.text,
+                        }}
                       >
-                        Try again
+                        {tab.label}
+                        {!tab.enabled && <span className="block text-xs font-normal">{tl ? "Hindi suportado ang currency" : "Currency not supported"}</span>}
                       </button>
-                    </div>
-                  ) : popupQrDataUrl ? (
-                    <img src={popupQrDataUrl} alt="Payment QR" className="w-[200px] h-[200px]" />
-                  ) : (
-                    <span className="text-gray-400 text-xs">Initializing…</span>
+                    );
+                  })}
+                </div>
+              )}
+
+                </div>
+                <div className="min-w-0">
+              {showTabs && !paymentMethod && (
+                <p className="mt-3 text-center" style={{ ...TYPE.caption, color: theme.muted }}>
+                  {tl ? "Piliin kung paano ka magbabayad." : "Choose how you would like to pay."}
+                </p>
+              )}
+
+              {/* Gateway: QR */}
+              {paymentMethod === "gateway" && (
+                <div className="mt-5 flex flex-col items-center text-center">
+                  <div
+                    className="flex items-center justify-center"
+                    style={{
+                      width: "clamp(200px, 30vh, 260px)",
+                      height: "clamp(200px, 30vh, 260px)",
+                      borderRadius: 20,
+                      backgroundColor: "#ffffff",
+                      border: `1px solid ${popupPaymentConfirmed ? success : "rgba(0,0,0,0.1)"}`,
+                      boxShadow: "0 12px 32px -18px rgba(0,0,0,0.35)",
+                    }}
+                  >
+                    {popupPaymentConfirmed ? (
+                      <div className="flex flex-col items-center gap-2">
+                        <svg style={{ width: 56, height: 56, color: success }} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                        <span className="font-bold" style={{ color: success, fontSize: 16 }}>{tl ? "Natanggap!" : "Confirmed!"}</span>
+                      </div>
+                    ) : popupQrError ? (
+                      <div className="flex flex-col items-center gap-3 px-5">
+                        <span className="text-sm font-medium" style={{ color: "#dc2626" }}>{popupQrError}</span>
+                        <BoothButton
+                          theme={theme}
+                          variant="secondary"
+                          onClick={() => { popupQrActiveRef.current = false; setPopupQrError(null); setPopupQrDataUrl(null); }}
+                        >
+                          {tl ? "Subukang muli" : "Try again"}
+                        </BoothButton>
+                      </div>
+                    ) : popupQrDataUrl && !popupQrLoading ? (
+                      <img src={popupQrDataUrl} alt={tl ? "QR code para magbayad" : "Payment QR code"} style={{ width: "88%", height: "88%", objectFit: "contain" }} />
+                    ) : (
+                      <BoothSpinner theme={theme} size={40} color="#9ca3af" />
+                    )}
+                  </div>
+
+                  <div
+                    role="status"
+                    className="mt-4 inline-flex items-center gap-2 px-4 py-2"
+                    style={{
+                      borderRadius: 999,
+                      border: `1px solid ${popupPaymentConfirmed ? success : theme.line}`,
+                      color: popupPaymentConfirmed ? success : theme.text,
+                      fontSize: 14,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {popupPaymentConfirmed ? (
+                      <>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
+                        {tl ? "Nakumpirma — ipi-print na" : "Payment confirmed — printing"}
+                      </>
+                    ) : popupQrError ? (
+                      <span style={{ color: theme.muted }}>{tl ? "Hindi nagawa ang QR" : "QR code not ready"}</span>
+                    ) : popupQrDataUrl && popupQrSourceId ? (
+                      <>
+                        <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60" style={{ backgroundColor: theme.accent }} />
+                          <span className="relative inline-flex h-2.5 w-2.5 rounded-full" style={{ backgroundColor: theme.accent }} />
+                        </span>
+                        {tl ? "Naghihintay ng bayad…" : "Waiting for payment…"}
+                      </>
+                    ) : (
+                      <>
+                        <BoothSpinner theme={theme} size={14} />
+                        {tl ? "Ginagawa ang QR…" : "Getting your QR code…"}
+                      </>
+                    )}
+                  </div>
+
+                  {!popupPaymentConfirmed && (
+                    <p className="mt-3" style={{ ...TYPE.caption, color: theme.muted }}>
+                      {tl
+                        ? "I-scan gamit ang iyong banking o e-wallet app. Kusang magpi-print kapag nakumpirma."
+                        : "Scan with your banking or e-wallet app. Printing starts by itself once confirmed."}
+                    </p>
                   )}
                 </div>
-                {!popupPaymentConfirmed && popupQrDataUrl && popupQrSourceId && (
-                  <div className="flex items-center gap-2 text-xs" style={{ color: theme.muted }}>
-                    <BoothSpinner theme={theme} size={12} />
-                    Waiting for payment…
-                  </div>
-                )}
-                <div className="text-sm font-semibold" style={{ color: theme.text }}>{formatMoney(additionalFee, currency)}</div>
-              </div>
-            )}
+              )}
 
-            {/* Cash: operator confirm */}
-            {paymentMethod === "cash" && (
-              <div className="flex flex-col items-center text-center gap-3 py-2">
-                <p className="text-sm" style={{ color: theme.muted }}>Accept cash and confirm only after the full amount is received.</p>
-                <div style={{ ...TYPE.title, color: theme.text }}>{formatMoney(additionalFee, currency)}</div>
-                <p className="text-xs" style={{ color: theme.muted }}>An operator should confirm the payment before printing.</p>
-                <BoothButton theme={theme} fullWidth loading={isProcessingPayment} onClick={() => confirmAndProceedFromPopup()}>
-                  {isProcessingPayment ? "Processing…" : "Confirm payment received → Print"}
-                </BoothButton>
-              </div>
-            )}
+              {/* Cash: operator confirms */}
+              {paymentMethod === "cash" && (
+                <div className="mt-5 flex flex-col items-center text-center">
+                  <p style={{ ...TYPE.body, color: theme.text }}>
+                    {tl ? "Ibigay ang bayad sa booth staff." : "Hand the amount due to the booth staff."}
+                  </p>
+                  <p className="mt-1" style={{ ...TYPE.caption, color: theme.muted }}>
+                    {tl ? "Dapat kumpirmahin ng operator ang bayad bago mag-print." : "An operator should confirm the payment before printing."}
+                  </p>
+                  <BoothButton
+                    theme={theme}
+                    fullWidth
+                    loading={isProcessingPayment}
+                    onClick={() => confirmAndProceedFromPopup()}
+                    style={{ marginTop: 18 }}
+                  >
+                    {isProcessingPayment
+                      ? (tl ? "Pinoproseso…" : "Processing…")
+                      : (tl ? "Kumpirmahin ang bayad at i-print" : "Confirm payment and print")}
+                  </BoothButton>
+                </div>
+              )}
 
-            {/* Gateway set up for a currency it can't take, and no cash */}
-            {!hasCashProvider && gatewayConfigured && !gatewayCurrencyMatch && (
-              <div className="flex flex-col items-center gap-3 py-2 text-center" role="alert">
-                <p className="text-sm" style={{ color: theme.text }}>Extra copies can&apos;t be paid for right now. Please ask the booth staff for help.</p>
-                <p className="text-xs" style={{ color: theme.muted }}>{gatewayLabel} can&apos;t take payments in {currency}.</p>
-                <BoothButton theme={theme} variant="secondary" fullWidth onClick={closePopup}>Close</BoothButton>
-              </div>
-            )}
+              {/* Gateway set up for a currency it can't take, and no cash */}
+              {!hasCashProvider && gatewayConfigured && !gatewayCurrencyMatch && (
+                <div className="mt-5 flex flex-col items-center gap-3 text-center" role="alert">
+                  <p className="text-sm" style={{ color: theme.text }}>Extra copies can&apos;t be paid for right now. Please ask the booth staff for help.</p>
+                  <p className="text-xs" style={{ color: theme.muted }}>{gatewayLabel} can&apos;t take payments in {currency}.</p>
+                  <BoothButton theme={theme} variant="secondary" fullWidth onClick={closePopup}>{tl ? "Isara" : "Close"}</BoothButton>
+                </div>
+              )}
 
-            {/* No provider configured fallback */}
-            {!hasCashProvider && !hasGatewayProvider && !(gatewayConfigured && !gatewayCurrencyMatch) && (
-              <div className="flex flex-col items-center gap-3 py-2">
-                <p className="text-sm" style={{ color: theme.muted }}>No payment providers are configured. You can proceed directly.</p>
-                <BoothButton theme={theme} fullWidth loading={isProcessingPayment} onClick={() => confirmAndProceedFromPopup()}>
-                  {isProcessingPayment ? "Processing…" : "Print →"}
-                </BoothButton>
-              </div>
-            )}
+              {/* No provider configured fallback */}
+              {!hasCashProvider && !hasGatewayProvider && !(gatewayConfigured && !gatewayCurrencyMatch) && (
+                <div className="mt-5 flex flex-col items-center gap-3">
+                  <p className="text-sm" style={{ color: theme.muted }}>No payment providers are configured. You can proceed directly.</p>
+                  <BoothButton theme={theme} fullWidth loading={isProcessingPayment} onClick={() => confirmAndProceedFromPopup()}>
+                    {isProcessingPayment ? "Processing…" : "Print →"}
+                  </BoothButton>
+                </div>
+              )}
 
-            {error && <div className="mt-3 text-sm text-red-500">{error}</div>}
-          </motion.div>
-        </div>
-      )}
+                </div>
+              </div>
+
+              {error && <div role="alert" className="mt-4 text-sm text-center" style={{ color: "#dc2626" }}>{error}</div>}
+
+              {/* Going back keeps the guest's choices; only the extra copies are dropped. */}
+              <button
+                type="button"
+                onClick={closePopup}
+                className="mt-5 w-full text-center underline-offset-4 hover:underline touch-manipulation"
+                style={{ ...TYPE.caption, color: theme.muted, minHeight: 44 }}
+              >
+                {tl ? "Bumalik at baguhin ang dami ng kopya" : "Go back and change the number of copies"}
+              </button>
+            </motion.div>
+          </div>
+        );
+      })()}
     </div >
   );
 }

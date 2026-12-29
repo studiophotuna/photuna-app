@@ -794,7 +794,7 @@ export default function PrintPreviewScreen({
                 : i18n.savedTitle1)
               : i18n.printingTitle1}
           </p>
-          <p className="italic font-semibold -mt-2" style={{ color: headerFontColor, ...TYPE.display }}>
+          <p className="italic font-semibold" style={{ color: headerFontColor, ...TYPE.display }}>
             {isIpadApp
               ? (uploadMode === "google-drive" ? "Google Drive"
                 : uploadMode === "dropbox" ? "Dropbox"

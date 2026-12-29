@@ -492,18 +492,17 @@ export default function PhotoScreen({
 
       if (activeRecorderRef.current) return; // prevent duplicate
 
-      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-        ? "video/webm;codecs=vp9"
-        : MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
-          ? "video/webm;codecs=vp8"
-          : "video/webm";
+      // iPad (WebKit) may not record WebM; asking for an unsupported type
+      // throws, so fall back to MP4, then to the browser's own default.
+      const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"]
+        .find((type) => MediaRecorder.isTypeSupported?.(type)) || "";
 
       // Each recording owns its chunk array — stored inside the ref alongside the
       // recorder so onstop can't accidentally clear a later recording's chunks.
       const chunks = [];
 
       const rec = new MediaRecorder(stream, {
-        mimeType,
+        ...(mimeType ? { mimeType } : {}),
         videoBitsPerSecond: 5_000_000,
       });
 

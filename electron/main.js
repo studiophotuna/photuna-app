@@ -234,7 +234,9 @@ const USERS_DIR = path.join(USERDATA, "users"); // per-user root
 ensureDir(USERS_DIR);
 
 function getEffectiveStorageRoot(userId, storagePath) {
-  const custom = String(storagePath || "").trim();
+  // A non-string (e.g. an object synced from an old iPad build) must not
+  // become a folder literally named "[object Object]".
+  const custom = typeof storagePath === "string" ? storagePath.trim() : "";
   if (custom) {
     ensureDir(custom);
     return custom;

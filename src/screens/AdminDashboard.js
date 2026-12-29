@@ -93,6 +93,10 @@ const native =
 // booth show "AirPrint (iOS)" in place of its own printers.
 const isIpadApp = isNativeApp();
 
+// The storage folder is a plain path string. Older iPad builds saved the
+// shim's `{ ok: true }` reply here, which crashed the dashboard on every load.
+const asStoragePath = (value) => (typeof value === "string" ? value : "");
+
 // A small, sensible starter list — add/remove as you like:
 const GOOGLE_FONTS = [
   "Inter",
@@ -782,7 +786,7 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   const [newBgHex, setNewBgHex] = useState("#ffffff");
   const [newBgName, setNewBgName] = useState("");
 
-  const getEffectiveStoragePath = () => storagePath?.trim() || "";
+  const getEffectiveStoragePath = () => asStoragePath(storagePath).trim();
 
   const PRINT_LAYOUTS = [
     { value: "4x6", label: "4 × 6 Portrait" },
@@ -3022,7 +3026,7 @@ This cannot be undone.`
     setStorageLoading(true);
     try {
       const path = await window.electron.invoke("storage:select");
-      if (!path) return;
+      if (typeof path !== "string" || !path) return;
 
       setStoragePath(path);
       await loadStorageInfo(path);
@@ -3466,7 +3470,7 @@ This cannot be undone.`
       setUsePrinterDefaults(s.usePrinterDefaults ?? false);
 
       // STORAGE
-      setStoragePath(s.storagePath ?? "");
+      setStoragePath(asStoragePath(s.storagePath));
       setAutoDeleteDays(s.autoDeleteDays ?? 14);
 
       // GENERAL
@@ -3585,7 +3589,7 @@ This cannot be undone.`
 
       // Storage
       try {
-        const savedStoragePath = saved?.storagePath;
+        const savedStoragePath = asStoragePath(saved?.storagePath);
         if (savedStoragePath && !cancelled) {
           await loadStorageInfo(savedStoragePath);
         }
@@ -3819,7 +3823,7 @@ This cannot be undone.`
         setUsePrinterDefaults(settings.usePrinterDefaults ?? false);
 
         // Storage
-        setStoragePath(settings.storagePath ?? "");
+        setStoragePath(asStoragePath(settings.storagePath));
         setAutoDeleteDays(settings.autoDeleteDays ?? 14);
 
         // General
@@ -7542,7 +7546,7 @@ This cannot be undone.`
       printDpi: clampNum(printDpi, 72, 1200, 300),
       usePrinterDefaults: input.usePrinterDefaults ?? false,
 
-      storagePath: storagePath ?? "",
+      storagePath: asStoragePath(storagePath),
       autoDeleteDays: clampNum(autoDeleteDays, 0, 3650, 14),
 
       dimWhenIdle: dimWhenIdle ?? true,
@@ -11746,16 +11750,20 @@ This cannot be undone.`
                             <div>
                               <div className="text-sm font-medium text-gray-900 dark:text-slate-100">Storage setup</div>
                               <div className="text-xs text-gray-500 dark:text-slate-400 mt-1">
-                                Choose where photos are stored and manage automatic cleanup.
+                                {isIpadApp
+                                  ? "On iPad, photos are kept inside the app. There is no folder to choose."
+                                  : "Choose where photos are stored and manage automatic cleanup."}
                               </div>
                             </div>
 
-                            <button
-                              onClick={selectStoragePath}
-                              className={`${BTN_PRIMARY} text-sm px-4 py-2`}
-                            >
-                              Choose folder
-                            </button>
+                            {!isIpadApp && (
+                              <button
+                                onClick={selectStoragePath}
+                                className={`${BTN_PRIMARY} text-sm px-4 py-2`}
+                              >
+                                Choose folder
+                              </button>
+                            )}
                           </div>
 
                           <div className="mt-2">

@@ -9,7 +9,8 @@ function measure() {
   // Portrait resolution support:
   //   Min: 1080px wide (1080×1920 FHD portrait) for dedicated kiosk displays
   //   Tablets (iPad) in portrait are narrower but are valid — don't block them.
-  const isUnsupported = isPortrait && short < 1080 && w < 768;
+  // 700 lets the iPad mini (744 wide) through; phones (up to ~430) stay blocked.
+  const isUnsupported = isPortrait && short < 1080 && w < 700;
 
   // 2K tier: QHD (1440×2560) and 2K (1920×2880) — larger grids / fonts.
   const isPortrait2K = isPortrait && short >= 1440;

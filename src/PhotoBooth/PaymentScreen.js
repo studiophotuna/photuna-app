@@ -432,16 +432,16 @@ export default function PaymentScreen({
     setQrError(null);
   };
 
+  // Swiping goes through goToPayment, so an open QR session is cancelled
+  // instead of being left polling while the guest pays cash.
   const nextPayment = () => {
     if (!paymentSlides.length) return;
-    setPaymentIndex((prev) => (prev + 1) % paymentSlides.length);
-    setMessage(null);
+    goToPayment((paymentIndex + 1) % paymentSlides.length);
   };
 
   const prevPayment = () => {
     if (!paymentSlides.length) return;
-    setPaymentIndex((prev) => (prev - 1 + paymentSlides.length) % paymentSlides.length);
-    setMessage(null);
+    goToPayment((paymentIndex - 1 + paymentSlides.length) % paymentSlides.length);
   };
 
   useEffect(() => {
@@ -630,222 +630,332 @@ export default function PaymentScreen({
 
   /* ------------------------------- Modal body ------------------------------- */
   const renderUnifiedPaymentPanel = () => {
+    const success = "#16a34a";
+    const qrSize = isPortrait ? "clamp(220px, 44vw, 380px)" : "clamp(190px, 36vh, 320px)";
+    const methodLabel = (item) =>
+      item.provider === "gateway"
+        ? (isTagalog ? "I-scan para magbayad" : "Scan to pay")
+        : (isTagalog ? "Cash" : "Cash");
+    const qrSteps = isTagalog
+      ? ["Buksan ang iyong banking o e-wallet app", "I-scan ang code at bayaran ang kabuuan", "Kusang magsisimula ang iyong session"]
+      : ["Open your banking or e-wallet app", "Scan the code and pay the amount due", "Your session starts by itself"];
+
+    const qrBlock = (
+      <div className="flex flex-col items-center text-center">
+              <div
+                className="flex items-center justify-center"
+                style={{
+                  width: qrSize,
+                  height: qrSize,
+                  borderRadius: 20,
+                  backgroundColor: "#ffffff",
+                  border: `1px solid ${paymentConfirmed ? success : "rgba(0,0,0,0.1)"}`,
+                  boxShadow: "0 12px 32px -18px rgba(0,0,0,0.35)",
+                }}
+              >
+                {paymentConfirmed ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <svg style={{ width: "clamp(44px, 6vh, 72px)", height: "clamp(44px, 6vh, 72px)", color: success }} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                    <span className="font-bold" style={{ color: success, fontSize: "clamp(15px, 1.8vh, 20px)", fontFamily: generalFont }}>{isTagalog ? "Natanggap!" : "Confirmed!"}</span>
+                  </div>
+                ) : qrLoading ? (
+                  <BoothSpinner theme={theme} size={40} color="#9ca3af" />
+                ) : qrError ? (
+                  <div className="flex flex-col items-center gap-3 px-5">
+                    <span className="text-sm font-medium" style={{ color: "#dc2626", fontFamily: generalFont }}>{qrError}</span>
+                    <BoothButton
+                      theme={theme}
+                      variant="secondary"
+                      onClick={() => { activeQrProvider.current = null; setQrError(null); }}
+                    >
+                      {isTagalog ? "Subukang muli" : "Try again"}
+                    </BoothButton>
+                  </div>
+                ) : qrDataUrl ? (
+                  <img src={qrDataUrl} alt={isTagalog ? "QR code para magbayad" : "Payment QR code"} style={{ width: "88%", height: "88%", objectFit: "contain" }} />
+                ) : (
+                  <BoothSpinner theme={theme} size={40} color="#9ca3af" />
+                )}
+              </div>
+
+              {/* Status: what the booth is doing right now. */}
+              <div
+                role="status"
+                className="mt-4 inline-flex items-center gap-2 px-4 py-2"
+                style={{
+                  borderRadius: 999,
+                  border: `1px solid ${paymentConfirmed ? success : theme.line}`,
+                  color: paymentConfirmed ? success : theme.text,
+                  fontFamily: generalFont,
+                  fontSize: 14,
+                  fontWeight: 600,
+                }}
+              >
+                {paymentConfirmed ? (
+                  <>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
+                    {isTagalog ? "Nakumpirma ang bayad" : "Payment confirmed"}
+                  </>
+                ) : qrLoading || (!qrDataUrl && !qrError) ? (
+                  <>
+                    <BoothSpinner theme={theme} size={14} />
+                    {isTagalog ? "Ginagawa ang QR…" : "Getting your QR code…"}
+                  </>
+                ) : qrError ? (
+                  <span style={{ color: theme.muted }}>{isTagalog ? "Hindi nagawa ang QR" : "QR code not ready"}</span>
+                ) : (
+                  <>
+                    <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60" style={{ backgroundColor: theme.accent }} />
+                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full" style={{ backgroundColor: theme.accent }} />
+                    </span>
+                    {isTagalog ? "Naghihintay ng bayad…" : "Waiting for payment…"}
+                  </>
+                )}
+              </div>
+
+      </div>
+    );
+    const stepsBlock = (
+      <>
+              {!paymentConfirmed && (
+                <ol className="mt-5 w-full grid gap-2 text-left" style={{ maxWidth: 420, fontFamily: generalFont }}>
+                  {qrSteps.map((step, i) => (
+                    <li key={step} className="flex items-center gap-3" style={{ ...TYPE.body, color: theme.text }}>
+                      <span
+                        className="shrink-0 inline-flex items-center justify-center rounded-full"
+                        style={{ width: 26, height: 26, fontSize: 13, fontWeight: 700, border: `1px solid ${theme.line}`, color: theme.muted }}
+                        aria-hidden="true"
+                      >
+                        {i + 1}
+                      </span>
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              {gatewayLabel && (
+                <p className="mt-4" style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted }}>
+                  {isTagalog ? `Secure na bayad sa pamamagitan ng ${gatewayLabel}` : `Secure payment by ${gatewayLabel}`}
+                </p>
+              )}
+      </>
+    );
+    const sideBySide = !isPortrait && activePayment === "gateway-qr";
+
     return (
-      <div className="w-full max-w-[980px] mx-auto px-6 md:px-10 relative z-10">
+      <div className="w-full mx-auto relative z-10" style={{ maxWidth: sideBySide ? 920 : (isPortrait ? 640 : 600), padding: "0 clamp(16px, 3vw, 48px)" }}>
         <div
-          className="w-full px-4 py-4 touch-pan-y"
+          className="w-full touch-pan-y"
           onTouchStart={onTouchStartCarousel}
           onTouchEnd={onTouchEndCarousel}
+          style={panelStyle(theme, { padding: "clamp(18px, 2.6vh, 32px) clamp(18px, 3vw, 36px)" })}
         >
-          <div className="flex flex-col items-center text-center">
-
-            <div className="w-full max-w-[650px] min-h-[470px] flex items-start justify-center" style={panelStyle(theme)}>
-
-              {/* ── Gateway QR slide ── */}
-              {activePayment === "gateway-qr" && (
-                <div className="w-full m-4 flex flex-col items-center text-center">
-                  <h3
-                    style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}
-                  >
-                    {isTagalog ? `Bayad gamit ang ${gatewayLabel}` : `Pay using ${gatewayLabel}`}
-                  </h3>
-
-                  <p
-                    className="mt-3 max-w-[520px]"
-                    style={{ fontFamily: generalFont, color: generalFontColor, fontSize: "clamp(12px, 1.6vh, 18px)" }}
-                  >
-                    {isTagalog
-                      ? "I-scan ang QR code gamit ang iyong phone para kumpletuhin ang bayad. Awtomatikong magsisimula ang session."
-                      : `Scan the QR code with your phone to complete payment. Your session starts automatically once confirmed.`}
-                  </p>
-
-                  <div
-                    className="mt-6 rounded-[18px] shadow-inner flex items-center justify-center"
-                    style={{ width: "clamp(160px, 22vh, 280px)", height: "clamp(160px, 22vh, 280px)", backgroundColor: "#ffffff", border: "1px solid rgba(0,0,0,0.08)" }}
-                  >
-                    {paymentConfirmed ? (
-                      <div className="flex flex-col items-center gap-2">
-                        <svg style={{ width: "clamp(36px, 5vh, 56px)", height: "clamp(36px, 5vh, 56px)" }} className="text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
-                        <span className="text-green-600 font-bold" style={{ fontSize: "clamp(12px, 1.6vh, 18px)" }}>{isTagalog ? "Natanggap!" : "Confirmed!"}</span>
-                      </div>
-                    ) : qrLoading ? (
-                      <div className="flex flex-col items-center gap-3">
-                        <BoothSpinner theme={theme} size={40} />
-                        <span className="text-gray-400 text-sm">{isTagalog ? "Ginagawa ang QR..." : "Generating QR..."}</span>
-                      </div>
-                    ) : qrError ? (
-                      <div className="flex flex-col items-center gap-2 px-4">
-                        <span className="text-red-500 text-sm font-medium">{qrError}</span>
-                        <button
-                          type="button"
-                          onClick={() => { activeQrProvider.current = null; setQrError(null); }}
-                          className="text-xs underline"
-                          style={{ color: theme.accent }}
-                        >
-                          {isTagalog ? "Subukang muli" : "Try again"}
-                        </button>
-                      </div>
-                    ) : qrDataUrl ? (
-                      <img src={qrDataUrl} alt="Payment QR" style={{ width: "clamp(140px, 20vh, 260px)", height: "clamp(140px, 20vh, 260px)" }} />
-                    ) : (
-                      <span className="text-gray-400 text-sm">Initializing...</span>
-                    )}
-                  </div>
-
-                  {!paymentConfirmed && qrDataUrl && qrSourceId && (
-                    <div className="mt-4 flex items-center gap-2 text-sm" style={{ fontFamily: generalFont, color: theme.muted }}>
-                      <BoothSpinner theme={theme} size={12} />
-                      {isTagalog ? "Naghihintay ng bayad..." : "Waiting for payment..."}
-                    </div>
-                  )}
-
-                  {/* The one place the amount is shown for QR payment. */}
-                  <div className="mt-5 flex flex-col items-center" style={{ gap: 2 }}>
-                    <span style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted, textTransform: "uppercase", letterSpacing: "0.08em" }}>
-                      {t.amountDueLabel}
-                    </span>
-                    <span style={{ ...TYPE.title, fontFamily: generalFont, color: theme.text, fontVariantNumeric: "tabular-nums" }}>
-                      {fmt(price)}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {activePayment === "cash" && cashMode === "manual" && (
-                <div className="w-full m-4 flex flex-col items-center text-center">
-                  <h3
-                    style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}
-                  >
-                    {isTagalog ? "Cash Payment" : "Cash Payment"}
-                  </h3>
-
-                  <p
-                    className="mt-3 max-w-[520px]"
-                    style={{ ...TYPE.body, fontFamily: generalFont, color: theme.muted }}
-                  >
-                    {isTagalog
-                      ? "Tanggapin ang cash at kumpirmahin lamang kapag kumpleto na ang bayad."
-                      : "Accept cash and confirm only after the full amount is received."}
-                  </p>
-
-                  <div className="mt-6 grid grid-cols-1 gap-4 w-full max-w-[420px]">
-                    <div className="text-center">
-                      <div className="text-base mb-1" style={{ color: theme.muted }}>
-                        {isTagalog ? "To Pay" : "To Pay"}
-                      </div>
-                      <div
-                        style={{ ...TYPE.display, fontFamily: generalFont, color: theme.text }}
-                      >
-                        {fmt(price)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-6 text-sm md:text-base" style={{ color: theme.muted, fontFamily: generalFont }}>
-                    {t.attendantConfirm}
-                  </div>
-
-                  <BoothButton
-                    theme={theme}
-                    size="lg"
-                    onClick={handleCashProceed}
-                    loading={processing}
-                    style={{ marginTop: 24 }}
-                  >
-                    {processing ? t.processing : t.externalConfirm}
-                  </BoothButton>
-                </div>
-              )}
-
-              {activePayment === "cash" && cashMode === "hardware" && (
-                <div className="w-full m-4 flex flex-col items-center text-center">
-                  <h3
-                    style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}
-                  >
-                    {isTagalog ? "Cash Payment" : "Cash Payment"}
-                  </h3>
-
-                  <p
-                    className="mt-3 max-w-[520px]"
-                    style={{ ...TYPE.body, fontFamily: generalFont, color: theme.muted }}
-                  >
-                    {isTagalog
-                      ? "Ilagay ang bayad sa machine. Awtomatikong magpapatuloy kapag kumpleto na."
-                      : "Insert cash into the acceptor. The session starts automatically once the full amount is received."}
-                  </p>
-
-                  {/* Pulsing waiting indicator */}
-                  <div className="mt-8 flex flex-col items-center gap-3">
-                    <div className="relative flex h-20 w-20 items-center justify-center">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-30" style={{ backgroundColor: theme.accent }} />
-                      <span className="relative inline-flex h-14 w-14 items-center justify-center rounded-full" style={{ backgroundColor: withAlpha(theme.accent, 0.15, theme.surface) }}>
-                        <svg className="h-7 w-7" style={{ color: theme.accent }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                            d="M17 9V7a5 5 0 00-10 0v2M5 9h14l1 12H4L5 9z" />
-                        </svg>
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium" style={{ color: theme.muted }}>
-                      {isTagalog ? "Naghihintay ng bayad…" : "Waiting for payment…"}
-                    </p>
-                    <div className="mt-1" style={{ ...TYPE.title, fontFamily: generalFont, color: theme.text }}>
-                      {fmt(price)}
-                    </div>
-                  </div>
-
-                  {/* Operator override — use if hardware glitches */}
+          {sideBySide ? (
+            // Landscape: QR on the right, so the card fits a 768px-tall screen.
+            <div className="grid items-center" style={{ gridTemplateColumns: "minmax(0, 1fr) auto", gap: "clamp(24px, 4vw, 56px)" }}>
+              <div className="min-w-0 flex flex-col" style={{ alignItems: "flex-start" }}>
+          {/* Every method the booth takes, side by side — no hidden slides. */}
+          {paymentSlides.length > 1 && (
+            <div
+              role="tablist"
+              aria-label={isTagalog ? "Paraan ng bayad" : "Payment method"}
+              className="grid gap-1 p-1 w-full"
+              style={{
+                gridTemplateColumns: `repeat(${paymentSlides.length}, minmax(0, 1fr))`,
+                maxWidth: 440,
+                borderRadius: 999,
+                border: `1px solid ${theme.line}`,
+                marginBottom: "clamp(16px, 2.4vh, 28px)",
+              }}
+            >
+              {paymentSlides.map((item, i) => {
+                const active = paymentIndex === i;
+                return (
                   <button
+                    key={item.key}
                     type="button"
-                    onClick={handleCashProceed}
-                    disabled={processing}
-                    className="mt-10 text-xs underline opacity-50 disabled:opacity-30"
-                    style={{ color: theme.muted, fontFamily: generalFont }}
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => goToPayment(i)}
+                    className="touch-manipulation transition-colors"
+                    style={{
+                      minHeight: 48,
+                      borderRadius: 999,
+                      fontFamily: buttonFont,
+                      fontSize: 15,
+                      fontWeight: 600,
+                      backgroundColor: active ? theme.selectedBg : "transparent",
+                      color: active ? theme.selectedText : theme.text,
+                    }}
                   >
-                    {isTagalog ? "Override (operator)" : "Override (operator only)"}
+                    {methodLabel(item)}
                   </button>
-                </div>
-              )}
-
+                );
+              })}
             </div>
+          )}
 
-            {paymentSlides.length > 1 && (
-              <div className="mt-6 flex items-center justify-center gap-3">
-                <BoothButton theme={theme} variant="secondary" onClick={prevPayment} aria-label="Previous payment option" style={{ width: 44, height: 44, padding: 0 }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-                </BoothButton>
-
-                <div className="flex items-center gap-2">
-                  {paymentSlides.map((item, i) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => goToPayment(i)}
-                      className={`transition-all duration-300 rounded-full ${paymentIndex === i ? "w-8 h-2.5" : "w-2.5 h-2.5"
-                        }`}
-                      style={{
-                        backgroundColor:
-                          paymentIndex === i ? buttonBgColor : theme.line,
-                      }}
-                    />
-                  ))}
-                </div>
-
-                <BoothButton theme={theme} variant="secondary" onClick={nextPayment} aria-label="Next payment option" style={{ width: 44, height: 44, padding: 0 }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-                </BoothButton>
-              </div>
-            )}
-
-            {message && (
-              <div
-                className="mt-6 text-center text-sm md:text-base"
-                style={{ color: generalFontColor, fontFamily: generalFont }}
-              >
-                {message}
-              </div>
+          {/* The amount, once, for every method. */}
+          <div className="flex flex-col items-start text-left" style={{ gap: 4 }}>
+            <span style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600 }}>
+              {isTagalog ? "Kabuuang babayaran" : "Amount due"}
+            </span>
+            <span style={{ ...TYPE.display, fontFamily: generalFont, color: theme.text, fontVariantNumeric: "tabular-nums" }}>
+              {fmt(price)}
+            </span>
+            {appliedDiscount?.code && (
+              <span style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted }}>
+                {isTagalog ? "May discount" : "Discount"} · {appliedDiscount.code}
+              </span>
             )}
           </div>
+
+                <div className="w-full" style={{ marginTop: "clamp(12px, 2vh, 20px)" }}>
+                  {stepsBlock}
+                </div>
+              </div>
+              {qrBlock}
+            </div>
+          ) : (
+            <>
+          {/* Every method the booth takes, side by side — no hidden slides. */}
+          {paymentSlides.length > 1 && (
+            <div
+              role="tablist"
+              aria-label={isTagalog ? "Paraan ng bayad" : "Payment method"}
+              className="grid gap-1 p-1 mx-auto"
+              style={{
+                gridTemplateColumns: `repeat(${paymentSlides.length}, minmax(0, 1fr))`,
+                maxWidth: 440,
+                borderRadius: 999,
+                border: `1px solid ${theme.line}`,
+                marginBottom: "clamp(16px, 2.4vh, 28px)",
+              }}
+            >
+              {paymentSlides.map((item, i) => {
+                const active = paymentIndex === i;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => goToPayment(i)}
+                    className="touch-manipulation transition-colors"
+                    style={{
+                      minHeight: 48,
+                      borderRadius: 999,
+                      fontFamily: buttonFont,
+                      fontSize: 15,
+                      fontWeight: 600,
+                      backgroundColor: active ? theme.selectedBg : "transparent",
+                      color: active ? theme.selectedText : theme.text,
+                    }}
+                  >
+                    {methodLabel(item)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* The amount, once, for every method. */}
+          <div className="flex flex-col items-center text-center" style={{ gap: 4 }}>
+            <span style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600 }}>
+              {isTagalog ? "Kabuuang babayaran" : "Amount due"}
+            </span>
+            <span style={{ ...TYPE.display, fontFamily: generalFont, color: theme.text, fontVariantNumeric: "tabular-nums" }}>
+              {fmt(price)}
+            </span>
+            {appliedDiscount?.code && (
+              <span style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted }}>
+                {isTagalog ? "May discount" : "Discount"} · {appliedDiscount.code}
+              </span>
+            )}
+          </div>
+
+          <div style={{ height: 1, backgroundColor: theme.line, margin: "clamp(16px, 2.4vh, 28px) 0" }} />
+
+          {activePayment === "gateway-qr" && (
+            <div className="flex flex-col items-center text-center">
+              {qrBlock}
+              {stepsBlock}
+            </div>
+          )}
+
+          {/* ── Cash, confirmed by the attendant ── */}
+          {activePayment === "cash" && cashMode === "manual" && (
+            <div className="flex flex-col items-center text-center">
+              <p className="max-w-[460px]" style={{ ...TYPE.body, fontFamily: generalFont, color: theme.text }}>
+                {isTagalog
+                  ? "Ibigay ang bayad sa booth staff."
+                  : "Hand the amount due to the booth staff."}
+              </p>
+              <p className="mt-2 max-w-[460px]" style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted }}>
+                {t.attendantConfirm}
+              </p>
+
+              <BoothButton
+                theme={theme}
+                size="lg"
+                onClick={handleCashProceed}
+                loading={processing}
+                style={{ marginTop: "clamp(18px, 2.6vh, 28px)", width: "100%", maxWidth: 420 }}
+              >
+                {processing ? t.processing : t.externalConfirm}
+              </BoothButton>
+            </div>
+          )}
+
+          {/* ── Cash acceptor ── */}
+          {activePayment === "cash" && cashMode === "hardware" && (
+            <div className="flex flex-col items-center text-center">
+              <div className="relative flex h-20 w-20 items-center justify-center">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-30" style={{ backgroundColor: theme.accent }} />
+                <span className="relative inline-flex h-14 w-14 items-center justify-center rounded-full" style={{ backgroundColor: withAlpha(theme.accent, 0.15, theme.surface) }}>
+                  <svg className="h-7 w-7" style={{ color: theme.accent }} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 9V7a5 5 0 00-10 0v2M5 9h14l1 12H4L5 9z" />
+                  </svg>
+                </span>
+              </div>
+              <p className="mt-4 max-w-[460px]" style={{ ...TYPE.body, fontFamily: generalFont, color: theme.text }}>
+                {isTagalog
+                  ? "Ilagay ang bayad sa machine. Awtomatikong magpapatuloy kapag kumpleto na."
+                  : "Insert cash into the acceptor. The session starts automatically once the full amount is received."}
+              </p>
+              <p role="status" className="mt-2 text-sm font-medium" style={{ color: theme.muted, fontFamily: generalFont }}>
+                {isTagalog ? "Naghihintay ng bayad…" : "Waiting for payment…"}
+              </p>
+
+              {/* Operator override — use if hardware glitches */}
+              <button
+                type="button"
+                onClick={handleCashProceed}
+                disabled={processing}
+                className="mt-8 text-xs underline opacity-50 disabled:opacity-30"
+                style={{ color: theme.muted, fontFamily: generalFont }}
+              >
+                {isTagalog ? "Override (operator)" : "Override (operator only)"}
+              </button>
+            </div>
+          )}
+            </>
+          )}
         </div>
+
+        {/* Other notices (timeout, skipping, recorded). The QR status above
+            already says "confirmed", so that one is not repeated here. */}
+        {message && !paymentConfirmed && (
+          <div
+            role="status"
+            className="mt-5 text-center"
+            style={{ ...TYPE.body, color: theme.muted, fontFamily: generalFont }}
+          >
+            {message}
+          </div>
+        )}
       </div>
     );
   };
@@ -890,7 +1000,13 @@ export default function PaymentScreen({
       </div>
 
       {/* Row 2: Payment panel centered */}
-      <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto relative z-10" style={{ marginTop: '1vh' }}>
+      {/* Anchored under the title, not centred: switching methods changes the
+          card's height, and centring made the tabs jump under the guest's finger
+          (and clipped the top of a tall card on short screens). */}
+      <div
+        className="flex-1 min-h-0 flex items-start justify-center overflow-y-auto relative z-10"
+        style={{ paddingTop: "clamp(16px, 4vh, 56px)", paddingBottom: "clamp(16px, 3vh, 40px)" }}
+      >
         {setupFault ? (
           <div role="alert" className="max-w-md text-center" style={{ ...panelStyle(theme), padding: 32, fontFamily: generalFont }}>
             <p style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}>

@@ -1866,7 +1866,7 @@ export default function FrameFilterScreen({
 
   return (
     <div
-      className="w-full h-screen overflow-hidden flex flex-col p-3"
+      className={`w-full h-screen overflow-hidden flex flex-col ${isPortrait ? "" : "p-3"}`}
       style={{
         backgroundColor: bgColor,
         fontFamily: generalFont,
@@ -2035,7 +2035,9 @@ export default function FrameFilterScreen({
             {/* Stage: the print, with frames changed by swipe or the arrows */}
             <section
               className="min-h-0 min-w-0 flex flex-col"
-              style={isPortrait ? { height: "58vh" } : undefined}
+              // Portrait: the print takes whatever the panel below leaves, so the
+              // tone names and Print button are never clipped.
+              style={isPortrait ? { flex: 1, minHeight: 0 } : undefined}
               aria-label={t.frame}
             >
               <div
@@ -2098,13 +2100,18 @@ export default function FrameFilterScreen({
             {/* Panel: tone swatches, background colour, copies, Print */}
             <section
               className="min-h-0 min-w-0 flex flex-col"
-              style={isPortrait ? { flex: 1 } : { borderLeft: `1px solid ${theme.line}` }}
+              style={isPortrait ? { flexShrink: 0 } : { borderLeft: `1px solid ${theme.line}` }}
             >
               <div className={`flex-1 min-h-0 ${isPortrait ? "px-[4vw] pt-2" : "overflow-y-auto light-scroll px-7 pt-2"}`}>
                 <h2 className="mb-3" style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}>{t.tone}</h2>
                 <div
-                  className={isPortrait ? "flex gap-3 overflow-x-auto pb-2" : "grid grid-cols-3 gap-x-3 gap-y-4 pb-4"}
-                  style={isPortrait ? { scrollbarWidth: "none", scrollSnapType: "x proximity" } : undefined}
+                  className={isPortrait ? "flex gap-3 overflow-x-auto" : "grid grid-cols-3 gap-x-3 gap-y-4"}
+                  // The selected ring is drawn 5px outside each tile (3px outline +
+                  // 2px offset). Pad the row by that much, and pull it back out by
+                  // the same amount, so the ring is not cut off at the edges.
+                  style={isPortrait
+                    ? { scrollbarWidth: "none", scrollSnapType: "x proximity", padding: "6px 6px 8px", margin: "0 -6px", scrollPaddingLeft: 6 }
+                    : { padding: "6px 6px 16px", margin: "0 -6px" }}
                   role="radiogroup"
                   aria-label={t.tone}
                 >

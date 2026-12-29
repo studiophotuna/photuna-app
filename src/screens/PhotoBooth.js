@@ -28,6 +28,7 @@ import {
   safeJobId,
 } from "../utils/guestExperience";
 import { buildGuestFlow, nextInFlow, prevInFlow, sanitizeGuestFlow } from "../utils/guestFlow";
+import OperatorExit from "../components/booth/OperatorExit";
 
 /** Local defaults matching AdminDashboard */
 const DEFAULT_SCREEN_TIMERS = {
@@ -650,6 +651,9 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
 
   return (
     <div className="w-full h-screen bg-black text-white overflow-hidden relative">
+      {/* Operator's way back to the dashboard: hold the top-left corner for
+          3 s (or press Esc), then the account password. */}
+      <OperatorExit onExit={() => onExit?.(selectedEvent)} />
       {/* Rental status bar — visible to operator */}
       {(rentalTimerEnabled || sessionLimitEnabled) && (
         <RentalStatusBar

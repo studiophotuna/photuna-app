@@ -12475,7 +12475,8 @@ This cannot be undone.`
                         {[
                           { keys: "Ctrl + R", desc: "Refresh the app" },
                           { keys: "Ctrl + Shift + I", desc: "Open developer tools" },
-                          { keys: "Esc", desc: "Exit booth mode / close modals" },
+                          { keys: "Esc", desc: "Leave the booth (asks for your password) / close dialogs" },
+                          { keys: "Hold top-left 3 s", desc: "Leave the booth on a touch screen (asks for your password)" },
                           { keys: "Space", desc: "Trigger shutter during session" },
                         ].map(({ keys, desc }) => (
                           <div key={keys} className="flex items-center justify-between text-xs">

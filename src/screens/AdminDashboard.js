@@ -33,7 +33,8 @@ import { getPrintsLeft, printerFigure, printsLeftAvailable } from "../services/p
 import { isPulseAcceptorReady, getCashAcceptorConfig } from "../services/cashAcceptor";
 import { buildReceiptHtml, loadLogoDataUrl, formatReceiptMoney, formatReceiptDate } from "../lib/receiptDocument";
 import SubscriptionSummary from "../components/subscription/SubscriptionSummary";
-import TemplateEditor from "../components/TemplateEditor";
+import { createPortal } from "react-dom";
+import lazyWithRetry, { whenIdle } from "../utils/lazyWithRetry";
 import { initSettingsSync, pullSettings, pushSettings, pushSettingsNow, recordSettingsDeletion, onSettingsSynced } from "../services/settingsSync.js";
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported, pauseUsbLiveView } from "../services/usbLiveView";
@@ -453,6 +454,10 @@ const SettingReadout = ({ children }) => (
   <span className="text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-300">{children}</span>
 );
 
+// The template editor is its own chunk (it is the largest single screen); it is
+// fetched in idle time once the dashboard has loaded.
+const TemplateEditor = lazyWithRetry(() => import("../components/TemplateEditor"));
+
 export const DEFAULT_SCREEN_TIMERS = {
   template: 60,
   payment: 90,
@@ -598,6 +603,7 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   // --- state  --------------------
   const ready = !!identity.userId;
   const [hydrated, setHydrated] = useState(false);
+  useEffect(() => (hydrated ? whenIdle(() => TemplateEditor.preload()) : undefined), [hydrated]);
 
   const [reportEventId, setReportEventId] = useState("all");
   const [reportRange, setReportRange] = useState("all"); // "today" | "7d" | "30d" | "all"
@@ -4255,9 +4261,14 @@ This cannot be undone.`
     }
   };
 
+  // Every booth heartbeat (once a minute each) arrives as a realtime change.
+  // Reloads keep the list on screen: "Loading booths…" only shows before the
+  // first answer, and back-to-back changes are folded into one fetch.
+  const boothsLoadedRef = useRef(false);
+  const boothsReloadTimer = useRef(null);
   const loadBooths = useCallback(async () => {
     if (!user?.id) return;
-    setBoothsLoading(true);
+    if (!boothsLoadedRef.current) setBoothsLoading(true);
     try {
       // Only load booths seen in the last 30 days — anything older is stale debris
       const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -4270,6 +4281,7 @@ This cannot be undone.`
         .order('last_seen_at', { ascending: false });
 
       if (!error) {
+        boothsLoadedRef.current = true;
         // Heartbeat is every 60 s. If last_seen_at is >2 min old the booth
         // has stopped sending heartbeats (crash / force-quit) — treat as offline.
         const STALE_MS = 2 * 60 * 1000;
@@ -4290,13 +4302,33 @@ This cannot be undone.`
     }
   }, [user?.id]);
 
+  const scheduleBoothsReload = useCallback(() => {
+    clearTimeout(boothsReloadTimer.current);
+    boothsReloadTimer.current = setTimeout(() => loadBooths(), 800);
+  }, [loadBooths]);
+  useEffect(() => () => clearTimeout(boothsReloadTimer.current), []);
+
+  // Optimistic: the row goes at once and comes back if the server refuses.
+  // Supabase reports a refusal as { error } rather than throwing, which the
+  // old version ignored, so a failed delete used to look like it worked.
   const deleteBooth = useCallback(async (boothId) => {
+    let removed = null;
+    setBooths(prev => {
+      removed = prev.find(b => b.id === boothId) || null;
+      return prev.filter(b => b.id !== boothId);
+    });
     try {
-      await supabase.from('booths').delete().eq('id', boothId).eq('user_id', user.id);
-      setBooths(prev => prev.filter(b => b.id !== boothId));
+      const { error } = await supabase.from('booths').delete().eq('id', boothId).eq('user_id', user.id);
+      if (error) throw new Error(error.message);
     } catch (err) {
       console.error('deleteBooth failed:', err);
+      if (removed) {
+        setBooths(prev => (prev.some(b => b.id === boothId) ? prev : [...prev, removed]
+          .sort((a, b) => new Date(b.last_seen_at || 0) - new Date(a.last_seen_at || 0))));
+      }
+      showToast?.("Could not remove that booth. Try again.");
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
   // Subscribe to real-time booth status changes
@@ -4312,7 +4344,7 @@ This cannot be undone.`
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'booths', filter: `user_id=eq.${user.id}` },
-        () => loadBooths()  // reload whenever any booth row changes
+        () => scheduleBoothsReload()  // reload whenever any booth row changes
       );
     let closed = false;
     Promise.resolve()
@@ -4321,7 +4353,7 @@ This cannot be undone.`
       .then(() => { if (!closed) channel.subscribe(); });
 
     return () => { closed = true; channel.unsubscribe(); };
-  }, [user?.id, loadBooths]);
+  }, [user?.id, loadBooths, scheduleBoothsReload]);
 
   // Send a command and wait for the booth to acknowledge it
   const sendCommandToBooth = async (boothId, action, payload = {}) => {
@@ -4506,15 +4538,21 @@ This cannot be undone.`
   };
   const saveRenameDevice = async (fingerprint) => {
     const next = renameDraft.trim().slice(0, 40);
+    // Optimistic: the new name shows at once; the old one comes back if the
+    // server refuses. A label is cosmetic, unlike releasing a seat, which
+    // still waits for the server.
+    const previous = accountDevices.find((d) => d.fingerprint === fingerprint)?.custom_name ?? null;
+    const setName = (value) => setAccountDevices((prev) => prev.map((d) => (d.fingerprint === fingerprint ? { ...d, custom_name: value } : d)));
+    setName(next || null);
+    setRenamingFp(null);
+    setRenameDraft("");
     setRenameSaving(true);
     try {
       const ok = await licensingApi.renameDevice(fingerprint, next);
       if (!ok) throw new Error("That device is no longer on this account");
-      setAccountDevices((prev) => prev.map((d) => (d.fingerprint === fingerprint ? { ...d, custom_name: next || null } : d)));
-      setRenamingFp(null);
-      setRenameDraft("");
       showToast?.(next ? `Renamed to “${next}”` : "Name reset");
     } catch (err) {
+      setName(previous);
       showToast?.(err?.message || "Could not rename that device");
     } finally {
       setRenameSaving(false);
@@ -13621,8 +13659,14 @@ This cannot be undone.`
                           (initialActiveFrameId && lookupOverlay(initialActiveFrameId)) ||
                           (initialAttachedFrameIds.length && lookupOverlay(initialAttachedFrameIds[0])) ||
                           null;
-                        return (
+                        // Rendered into the dashboard root rather than inside
+                        // <main>: iPad WebKit clips a position:fixed layer to
+                        // the scrolling element it sits in, which left the
+                        // editor's left side hidden behind the sidebar. The
+                        // dashboard root still carries the dark theme class.
+                        const editorNode = (
                           <div className="relative z-[60]">
+                            <React.Suspense fallback={isTemplateModalOpen ? <div className="photuna-ui fixed inset-0 z-50 bg-slate-100 dark:bg-slate-950" aria-busy="true" /> : null}>
                             <TemplateEditor
                               open={isTemplateModalOpen}
                               onClose={() => {
@@ -13650,8 +13694,10 @@ This cannot be undone.`
                               currentEventName={currentEvent?.name || null}
                               onSave={handleSaveTemplatePayload}
                             />
+                            </React.Suspense>
                           </div>
                         );
+                        return dashboardRef.current ? createPortal(editorNode, dashboardRef.current) : editorNode;
                       })()}
                     </div>
                   )}
@@ -13766,6 +13812,8 @@ This cannot be undone.`
                                   src={thumbSrc}
                                   className="w-[260px] h-[200px] mx-auto rounded bg-white dark:bg-slate-900 object-contain border"
                                   alt={`${aspectLabel} overlay`}
+                                  loading="lazy"
+                                  decoding="async"
                                 />
                               ) : (
                                 <div className="w-[260px] h-[200px] mx-auto rounded border bg-gray-50 dark:bg-slate-800 flex items-center justify-center text-xs text-gray-500 dark:text-slate-400">
@@ -14074,6 +14122,8 @@ This cannot be undone.`
                                 <img
                                   src={previewSrc}
                                   alt={tone.name}
+                                  loading="lazy"
+                                  decoding="async"
                                   className="w-full h-full object-cover object-center"
                                   style={{ filter: filterCss }}
                                   draggable={false}

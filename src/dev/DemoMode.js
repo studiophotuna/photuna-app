@@ -11,7 +11,7 @@ import { HashRouter } from "react-router-dom";
 import { AuthCtx } from "../context/AuthContext";
 import { LicenseCtx } from "../context/LicenseContext";
 import AdminDashboard, { DEFAULT_SCREEN_TIMERS } from "../screens/AdminDashboard";
-import PhotoBooth from "../screens/PhotoBooth";
+import lazyWithRetry from "../utils/lazyWithRetry";
 import { installDemoCamera, makeDemoBoothApi } from "./demoBooth";
 import supabase from "../services/supabase";
 import { SIGNATURE_DESIGNS, buildSignatureTemplate, buildSignatureFrame, signatureFrameId } from "../lib/signatureCollection";
@@ -282,19 +282,28 @@ function ExitBoothButton({ onExit }) {
   );
 }
 
+// The booth is its own chunk, as in the real app.
+const PhotoBooth = lazyWithRetry(() => import("../screens/PhotoBooth"));
+
 export default function DemoMode() {
   // The event the booth is running, or null for the dashboard.
   const [boothEvent, setBoothEvent] = useState(null);
   const [phone] = useState(isPhoneDevice);
+  // The demo never renders App.js, so it lifts the startup animation itself.
+  React.useEffect(() => {
+    try { window.__photunaStartup?.ready(phone); } catch { }
+    const t = setTimeout(() => PhotoBooth.preload(), 3000);
+    return () => clearTimeout(t);
+  }, [phone]);
   if (phone) return <PhoneNotice />;
   return (
     <AuthCtx.Provider value={auth}>
       <LicenseCtx.Provider value={license}>
         {boothEvent ? (
-          <>
+          <React.Suspense fallback={<div className="fixed inset-0 bg-black" />}>
             <PhotoBooth frames={store.frames} initialEvent={boothEvent} onShortcut={() => {}} onExit={() => setBoothEvent(null)} />
             <ExitBoothButton onExit={() => setBoothEvent(null)} />
-          </>
+          </React.Suspense>
         ) : (
           <HashRouter>
             <AdminDashboard onLogout={auth.logout} onStartPhotobooth={(ev) => setBoothEvent(ev)} />

@@ -1,9 +1,7 @@
 
 // src/App.js
 import React, { useEffect, useState, useRef, useCallback } from "react";
-import AdminDashboard from "./screens/AdminDashboard";
 import DashboardSkeleton from "./components/dashboard/DashboardSkeleton";
-import PhotoBooth from "./screens/PhotoBooth";
 import AuthGate from "./components/AuthGate"; // from earlier step
 import DeviceLimitGate from "./components/DeviceLimitGate";
 import { useAuth } from "./context/AuthContext";
@@ -13,6 +11,14 @@ import { registerBooth, unregisterBooth } from './services/boothRegistry';
 import { sendRemoteAck, subscribeToRemoteCommands } from './services/remoteControl';
 import { getOperatorActions } from './services/operatorActions';
 import { supabase } from './services/supabase';
+import lazyWithRetry, { whenIdle } from './utils/lazyWithRetry';
+
+// The dashboard and the booth are separate chunks: sign-in loads neither, and
+// the booth's screens and animation library stay out of the dashboard's load.
+// Both are fetched while the app is idle (see the preload effect below), so
+// switching is instant and the PWA has them cached before going offline.
+const AdminDashboard = lazyWithRetry(() => import("./screens/AdminDashboard"));
+const PhotoBooth = lazyWithRetry(() => import("./screens/PhotoBooth"));
 
 const native = () => window.electron || window.api || null;
 
@@ -448,6 +454,28 @@ export default function App() {
   const licenseEverLoaded = React.useRef(false);
   if (!licenseLoading) licenseEverLoaded.current = true;
 
+  // Lift the animated startup screen (public/index.html) once the first real
+  // screen is decided. On the dashboard the intro finishes and the logo hands
+  // off to the sidebar over the matching skeleton; sign-in, the device-limit
+  // screen and a resumed booth just dissolve.
+  const startupReady = !authLoading && (!user || licenseEverLoaded.current);
+
+  // Once signed in, fetch both screen chunks in idle time.
+  React.useEffect(() => {
+    if (!user?.id) return undefined;
+    return whenIdle(() => {
+      AdminDashboard.preload();
+      PhotoBooth.preload();
+    });
+  }, [user?.id]);
+  React.useEffect(() => {
+    if (!startupReady) return;
+    const toDashboard = !!user && !deviceLimit && mode === "admin";
+    try { window.__photunaStartup?.ready(!toDashboard); } catch { }
+  // Only the first decision matters; ready() ignores later calls.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startupReady]);
+
   // The same skeleton the dashboard shows while it loads, so sign-in to a ready
   // dashboard is one continuous loading state rather than a spinner and then
   // a second loading screen.
@@ -595,6 +623,7 @@ export default function App() {
         />
       )}
 
+      <React.Suspense fallback={mode === "photobooth" && selectedEvent ? <div className="fixed inset-0 bg-black" /> : <DashboardSkeleton />}>
       {mode === "photobooth" && selectedEvent ? (
         <PhotoBooth
           frames={frames}
@@ -619,6 +648,7 @@ export default function App() {
           holdOnboardingTour={holdOnboardingTour}
         />
       )}
+      </React.Suspense>
     </div>
   );
 }

@@ -47,9 +47,20 @@ export const gatewaysForCurrency = (currency) =>
 
 /* Why an event cannot take gateway payments as set up, or null when it can.
    Only a paid business event with a gateway chosen can be broken this way. */
-export function paymentSetupProblem({ appMode, paymentEnabled, gateway, currency }) {
+export function paymentSetupProblem({ appMode, paymentEnabled, gateway, currency, cash }) {
   if ((appMode ?? "business") !== "business") return null;
-  if (paymentEnabled === false || !gateway) return null;
+  if (paymentEnabled === false) return null;
+  // Business with payment on but no way to pay: the payment screen would skip
+  // itself and every session would be free. Cash alone (manual or a bill
+  // acceptor) is a complete setup; no gateway is needed for it.
+  if (!gateway && cash === false) {
+    return {
+      gateway: null,
+      currency: String(currency || "PHP").toUpperCase(),
+      message: "This event charges guests but has no way to take payment. Turn on Cash in Events → Session → Payment, or connect a QR gateway in Account → Business.",
+    };
+  }
+  if (!gateway) return null;
   const cur = String(currency || "PHP").toUpperCase();
   if (gatewaySupportsCurrency(gateway, cur)) return null;
   const alternatives = gatewaysForCurrency(cur);
@@ -72,5 +83,6 @@ export function eventPaymentProblem(ev) {
     paymentEnabled: s.business?.paymentEnabled,
     gateway: s.business?.activeProvider,
     currency: s.business?.pricing?.currency,
+    cash: !!s.business?.payment?.providers?.cash,
   });
 }

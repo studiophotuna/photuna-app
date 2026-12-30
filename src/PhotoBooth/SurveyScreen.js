@@ -123,7 +123,7 @@ export default function SurveyScreen({ event = null, title = "", questions = [],
       key="survey"
       {...SCREEN_MOTION}
       className={`relative w-full ${embedded ? "h-full" : "h-screen"} overflow-y-auto flex flex-col items-center`}
-      style={{ backgroundColor: embedded ? "transparent" : bgColor, color: generalFontColor, fontFamily: generalFont }}
+      style={{ backgroundColor: embedded ? "transparent" : bgColor, color: generalFontColor, fontFamily: generalFont, paddingTop: embedded ? undefined : "var(--safe-top, 0px)" }}
       onPointerDown={touch}
     >
       <div

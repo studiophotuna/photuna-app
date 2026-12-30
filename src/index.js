@@ -2,6 +2,7 @@ import "./disableWebLocks";
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+import { initSafeArea } from './utils/safeArea';
 
 import AppRouter from "./AppRouter";
 import { AuthProvider } from "./context/AuthContext";
@@ -10,6 +11,9 @@ import { capacitorShim } from './platform/capacitorShim';
 
 // Attach verifier globally for LicenseContext
 import * as licenseVerifier from './lib/licenseVerifier';
+
+// Keep the app clear of the iPad status bar and home indicator.
+initSafeArea();
 window.licenseVerifier = licenseVerifier;
 
 // public/index.html installs a mutable placeholder `{}` on window.electron

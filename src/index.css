@@ -211,3 +211,15 @@ html {
   font-feature-settings: "ss01" 0;
   -webkit-font-smoothing: antialiased;
 }
+
+/* ── iPad and tablet safe areas ────────────────────────────────────────────
+   Screens run edge to edge, under an iPad's status bar, like other iOS apps.
+   Only their top content (top bar, logo, sidebar brand row, editor header)
+   adds --safe-top to its own top spacing, so it sits below the clock and
+   battery while the background still fills the screen. --safe-top follows
+   env(safe-area-inset-top) live and is 0 on Windows and desktop browsers;
+   src/utils/safeArea.js sets it for the iPad app if iOS reports nothing. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}

@@ -8,6 +8,8 @@ import { normalizeToFileUrl } from "../utils/mediaUrl";
 import { boothTheme, BoothChip, logoOnEveryScreen } from "../components/booth/boothUi";
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported, pauseUsbLiveView } from "../services/usbLiveView";
+import { openCameraStream } from "../utils/camera";
+import { emitBoothEvent } from "../services/boothWebhooks";
 
 
 function normalizeTemplateGuide(templateSelection) {
@@ -220,7 +222,7 @@ export default function PhotoScreen({
           ? { deviceId: { exact: deviceId }, width: { ideal: desiredWidth }, height: { ideal: desiredHeight } }
           : { width: { ideal: desiredWidth, max: desiredWidth }, height: { ideal: desiredHeight, max: desiredHeight }, facingMode };
 
-        stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+        stream = await openCameraStream(videoConstraints, { facingMode });
 
         if (cameraStreamRef) cameraStreamRef.current = stream;
         window.__cameraStream = stream;
@@ -377,6 +379,27 @@ export default function PhotoScreen({
   /* ------------------------------------------------------------------ */
   /* Countdown logic                                                    */
   /* ------------------------------------------------------------------ */
+  // Webhook: one "countdown started" per shot, when its countdown begins.
+  const countdownAnnouncedRef = useRef(-1);
+  useEffect(() => {
+    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    if (countdownAnnouncedRef.current === photosTaken) return;
+    countdownAnnouncedRef.current = photosTaken;
+    emitBoothEvent("countdown_started", { shot: photosTaken + 1, of: cfgShots, seconds: timer });
+  }, [previewReady, isCapturing, photosTaken, cfgShots]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Webhook: countdown progress, once per second (LumaBooth's "countdown").
+  const tickAnnouncedRef = useRef("");
+  useEffect(() => {
+    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    const total = Math.max(1, Number(cfgCountdown) || 1);
+    if (timer >= total) return;
+    const key = `${photosTaken}:${timer}`;
+    if (tickAnnouncedRef.current === key) return;
+    tickAnnouncedRef.current = key;
+    emitBoothEvent("countdown_tick", { shot: photosTaken + 1, of: cfgShots, percent: Math.round(((total - Math.max(0, timer)) / total) * 100) });
+  }, [timer, previewReady, isCapturing, photosTaken, cfgShots, cfgCountdown]);
+
   useEffect(() => {
     if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
 
@@ -581,6 +604,7 @@ export default function PhotoScreen({
   const capturePhoto = async () => {
     if (isCapturing) return;
     setIsCapturing(true);
+    emitBoothEvent("capture_started", { shot: (retakeIndices ? retakeIndices[photosTaken] : photosTaken) + 1, of: cfgShots });
 
     try {
       await triggerFlash();
@@ -631,6 +655,7 @@ export default function PhotoScreen({
         );
 
         onCapture(saved);
+        emitBoothEvent("photo_taken", { shot: slotIdx + 1, of: cfgShots });
 
         try {
           await window.api.previewSaveStill(session?.sessionId, slotIdx, saved.dataUrl, {
@@ -751,7 +776,7 @@ export default function PhotoScreen({
 
       {/* Portrait: inline header overlaid at top */}
       {isPortrait && (
-        <div className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between" style={{ padding: '2vh 4vw' }}>
+        <div className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between" style={{ padding: '2vh 4vw', paddingTop: 'calc(2vh + var(--safe-top, 0px))' }}>
           {!logoOnEveryScreen(event)
             ? <span />
             : logoPath
@@ -764,13 +789,13 @@ export default function PhotoScreen({
 
       {/* Landscape: separate logo + counter elements */}
       {!isPortrait && (<>
-        <div className="absolute top-6 left-6 z-20">
+        <div className="absolute left-6 z-20" style={{ top: 'calc(1.5rem + var(--safe-top, 0px))' }}>
           {!logoOnEveryScreen(event) ? null : logoPath ? (<img src={normalizeToFileUrl(logoPath)} alt="logo" style={{ maxHeight: 52, maxWidth: "40vw" }} className="object-contain" />) : (<>
             <h1 className="font-bold" style={{ fontFamily: headerFont, color: headerFontColor, fontSize: 'clamp(22px, 3.5vw, 56px)' }}><span>{boothName}</span></h1>
             {tagline && <p style={{ color: generalFontColor, fontSize: 'clamp(12px, 1.4vw, 22px)' }}>{tagline}</p>}
           </>)}
         </div>
-        <div className="absolute top-6 right-6 z-20">
+        <div className="absolute right-6 z-20" style={{ top: 'calc(1.5rem + var(--safe-top, 0px))' }}>
           {shotProgress}
         </div>
       </>)}
@@ -884,7 +909,7 @@ export default function PhotoScreen({
 
       {/* Camera error display + action row */}
       {cameraError && !usbPreviewActive && (
-        <div className="absolute inset-x-0 top-28 z-40 flex flex-col items-center">
+        <div className="absolute inset-x-0 z-40 flex flex-col items-center" style={{ top: 'calc(7rem + var(--safe-top, 0px))' }}>
           <div className="px-4 py-2 rounded-full bg-red-600/80 text-white text-sm shadow">
             {t.cameraError}
           </div>

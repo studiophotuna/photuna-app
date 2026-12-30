@@ -619,7 +619,7 @@ export default function AuthGate({ children }) {
   /* -------------------- LOGGED IN — account center -------------------- */
 
   return (
-    <div className="photuna-ui min-h-screen bg-slate-50 dark:bg-slate-950 px-4 py-6 text-slate-500 dark:text-slate-400 sm:px-6 lg:px-8">
+    <div className="photuna-ui min-h-screen bg-slate-50 dark:bg-slate-950 px-4 py-6 text-slate-500 dark:text-slate-400 sm:px-6 lg:px-8" style={{ paddingTop: "calc(1.5rem + var(--safe-top, 0px))" }}>
       <link
         rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"

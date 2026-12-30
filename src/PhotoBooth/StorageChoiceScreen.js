@@ -154,7 +154,7 @@ export default function StorageChoiceScreen({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.35 }}
       className="relative w-full h-screen overflow-y-auto flex flex-col items-center"
-      style={{ backgroundColor: bgColor, fontFamily: generalFont, color: generalFontColor }}
+      style={{ backgroundColor: bgColor, fontFamily: generalFont, color: generalFontColor, paddingTop: "var(--safe-top, 0px)" }}
     >
       <motion.div
         initial={{ opacity: 0, y: 20 }}

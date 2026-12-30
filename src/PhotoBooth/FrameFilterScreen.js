@@ -12,6 +12,7 @@ import { templateDesignOverlay, mergeOverlays } from "../lib/templateDesign";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, logoOnEveryScreen } from "../components/booth/boothUi";
 import OperatorPinPad from "../components/booth/OperatorPinPad";
 import { getOperatorPinHash } from "../utils/operatorPin";
+import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit } from "../services/cashAcceptor";
 
 /* ---------------------------- Helpers ---------------------------- */
 function formatMoney(amount = 0, currency = "PHP") {
@@ -1311,6 +1312,11 @@ export default function FrameFilterScreen({
   // Confirming cash for extra copies is an operator action, behind the operator PIN.
   const operatorPinHash = getOperatorPinHash(business);
   const [pinPadOpen, setPinPadOpen] = useState(false);
+  // Pulse coin/bill acceptor on this booth, for cash extra copies.
+  const popupAcceptorActive = (business?.payment?.cashMode === "hardware") && isPulseAcceptorReady();
+  const [acceptorCredit, setAcceptorCredit] = useState(() => getCashCredit().credit);
+  useEffect(() => onCashCredit(({ credit }) => setAcceptorCredit(credit)), []);
+  const popupAcceptorDoneRef = useRef(false);
   const gatewayConfigured = useMemo(() => Boolean(activeGateway && paymentEnabled), [activeGateway, paymentEnabled]);
   const gatewayCurrencyMatch = useMemo(() => {
     if (!activeGateway) return true;
@@ -1321,9 +1327,17 @@ export default function FrameFilterScreen({
   const hasGatewayProvider = useMemo(() => gatewayConfigured && gatewayCurrencyMatch, [gatewayConfigured, gatewayCurrencyMatch]);
 
   // Allow extra copies ONLY when Business + payment enabled + perSession
+  // The operator can turn extra copies off per event (Session → Pricing →
+  // Allow extra copies). Events saved before that switch existed keep them on.
+  const extraCopiesSwitch = useMemo(() => {
+    const ev = currentEvent?.settings?.business?.pricing?.extraCopiesEnabled;
+    const g = globalSettings?.business?.pricing?.extraCopiesEnabled;
+    return (ev ?? g ?? true) !== false;
+  }, [currentEvent, globalSettings]);
+
   const allowExtraCopies = useMemo(() => {
-    return appMode === "business" && paymentEnabled && pricingModel === "perSession";
-  }, [appMode, paymentEnabled, pricingModel]);
+    return appMode === "business" && paymentEnabled && pricingModel === "perSession" && extraCopiesSwitch;
+  }, [appMode, paymentEnabled, pricingModel, extraCopiesSwitch]);
 
   // The "unit price" for extra copies in perSession mode.
   // IMPORTANT CHANGE (fix additional fee):
@@ -1777,16 +1791,31 @@ export default function FrameFilterScreen({
         return;
       }
 
-      // Gateway payments are already confirmed by the payment system; only charge for cash
-      if (resolvedMethod === "cash" && api?.chargeAdditionalPayment) {
-        const res = await api.chargeAdditionalPayment({
-          amount: additionalFee,
-          method: "cash",
-        });
-
-        if (!res?.success) {
-          setError("Payment failed. Please try again.");
-          return;
+      // Gateway payments are already confirmed by the payment system. Cash is
+      // confirmed by the operator (or reached on the acceptor) and recorded,
+      // the same as session cash. This used to call chargeAdditionalPayment,
+      // which no platform implements and which never returned "success", so
+      // every cash extra copy failed with "Payment failed".
+      if (resolvedMethod === "cash") {
+        let acceptor = {};
+        if (popupAcceptorActive) {
+          const { inserted, overpaid } = spendCashCredit(additionalFee);
+          acceptor = { acceptor: "pulse", inserted, ...(overpaid > 0 ? { overpaid } : {}) };
+        }
+        try {
+          await (window.api ?? window.electron)?.recordPayment?.({
+            method: "cash",
+            kind: "extra_copies",
+            amount: Number(additionalFee),
+            currency,
+            copies: Math.max(0, quantity - 1),
+            eventId: eventId ?? null,
+            sessionId: sessionId || null,
+            timestamp: Date.now(),
+            ...acceptor,
+          });
+        } catch (err) {
+          console.warn("[extra copies] could not record the cash payment:", err?.message);
         }
       } else if (resolvedMethod !== "gateway") {
         await new Promise((r) => setTimeout(r, 700));
@@ -1852,6 +1881,21 @@ export default function FrameFilterScreen({
       setIsProcessingPayment(false);
     }
   };
+
+  // Pulse acceptor: money going in picks Cash, and reaching the fee confirms
+  // and prints, as on the payment screen.
+  useEffect(() => {
+    if (!popupOpen) { popupAcceptorDoneRef.current = false; return; }
+    if (!popupAcceptorActive || isProcessingPayment || popupAcceptorDoneRef.current) return;
+    if (acceptorCredit > 0 && !paymentMethod && hasCashProvider) {
+      selectPopupMethod("cash");
+      return;
+    }
+    if (paymentMethod === "cash" && additionalFee > 0 && acceptorCredit >= additionalFee) {
+      popupAcceptorDoneRef.current = true;
+      confirmAndProceedFromPopup("cash");
+    }
+  }, [popupOpen, popupAcceptorActive, paymentMethod, acceptorCredit, additionalFee, isProcessingPayment]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isGif = !!backgroundMediaPath && backgroundMediaPath.toLowerCase().endsWith(".gif");
 
@@ -2451,12 +2495,36 @@ export default function FrameFilterScreen({
               {/* Cash: operator confirms */}
               {paymentMethod === "cash" && (
                 <div className="mt-5 flex flex-col items-center text-center">
-                  <p style={{ ...TYPE.body, color: theme.text }}>
-                    {tl ? "Ibigay ang bayad sa booth staff." : "Hand the amount due to the booth staff."}
-                  </p>
-                  <p className="mt-1" style={{ ...TYPE.caption, color: theme.muted }}>
-                    {tl ? "Dapat kumpirmahin ng operator ang bayad bago mag-print." : "An operator should confirm the payment before printing."}
-                  </p>
+                  {popupAcceptorActive ? (
+                    <div className="w-full">
+                      <p style={{ ...TYPE.body, color: theme.text }}>
+                        {tl ? "Ilagay ang bayad sa machine. Kusang magpi-print kapag kumpleto na." : "Insert cash into the acceptor. Printing starts by itself once the full amount is in."}
+                      </p>
+                      <div className="mt-3 flex items-baseline justify-between">
+                        <span style={{ ...TYPE.caption, color: theme.muted, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600 }}>
+                          {tl ? "Naipasok" : "Inserted"}
+                        </span>
+                        <span role="status" aria-live="polite" style={{ ...TYPE.title, color: theme.text, fontVariantNumeric: "tabular-nums" }}>
+                          {formatMoney(acceptorCredit, currency)}
+                        </span>
+                      </div>
+                      <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: theme.line }}>
+                        <div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${Math.min(100, additionalFee > 0 ? (acceptorCredit / additionalFee) * 100 : 0)}%`, backgroundColor: theme.accent }} />
+                      </div>
+                      <p className="mt-1" style={{ ...TYPE.caption, color: theme.muted }}>
+                        {tl ? "Walang sukli ang machine. Puwede ring kumpirmahin ng operator." : "The machine does not give change. The operator can also confirm below."}
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <p style={{ ...TYPE.body, color: theme.text }}>
+                        {tl ? "Ibigay ang bayad sa booth staff." : "Hand the amount due to the booth staff."}
+                      </p>
+                      <p className="mt-1" style={{ ...TYPE.caption, color: theme.muted }}>
+                        {tl ? "Dapat kumpirmahin ng operator ang bayad bago mag-print." : "An operator should confirm the payment before printing."}
+                      </p>
+                    </>
+                  )}
                   <BoothButton
                     theme={theme}
                     fullWidth

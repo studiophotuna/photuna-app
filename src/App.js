@@ -18,7 +18,7 @@ const native = () => window.electron || window.api || null;
 // ─── Soft announcement banner (dismissible) ──────────────────────────────────
 function UpdateBanner({ version, onUpdateNow, onDismiss }) {
   return (
-    <div className="fixed top-0 left-0 right-0 z-[9998] flex items-center justify-between gap-3 bg-blue-600 px-4 py-2.5 shadow-lg">
+    <div className="fixed top-0 left-0 right-0 z-[9998] flex items-center justify-between gap-3 bg-blue-600 px-4 py-2.5 shadow-lg" style={{ paddingTop: "calc(0.625rem + var(--safe-top, 0px))" }}>
       <div className="flex items-center gap-2.5 min-w-0">
         <svg className="h-4 w-4 flex-shrink-0 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}

@@ -10,6 +10,7 @@ import { normalizeToFileUrl } from "../utils/mediaUrl";
 import { gatewaySupportsCurrency } from "../lib/gatewayCurrencies";
 import OperatorPinPad from "../components/booth/OperatorPinPad";
 import { getOperatorPinHash } from "../utils/operatorPin";
+import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit } from "../services/cashAcceptor";
 
 /* ------------------------------- Helpers ------------------------------- */
 function getBridge() {
@@ -236,6 +237,8 @@ export default function PaymentScreen({
   // Confirming cash is an operator action, so it sits behind the operator PIN.
   const operatorPinHash = getOperatorPinHash(business);
   const [pinPadOpen, setPinPadOpen] = useState(false);
+  // What the cash step was asked to record once the PIN is right (the override marks it as the operator's).
+  const pinArgsRef = useRef(undefined);
   const noProviders = !providers.gateway && !providers.cash;
   // A gateway is chosen but can't take this event's currency, and there's no
   // cash to fall back on. That's a setup fault: the guest must not get the
@@ -463,16 +466,33 @@ export default function PaymentScreen({
     setTimeout(() => onCancel(), 700);
   };
 
+  // Pulse coin/bill acceptor: the booth keeps a running credit
+  // (services/cashAcceptor.js); this screen spends it.
+  const acceptorActive = activePayment === "cash" && cashMode === "hardware" && isPulseAcceptorReady();
+  const [cashCredit, setCashCredit] = useState(() => getCashCredit().credit);
+  useEffect(() => onCashCredit(({ credit }) => setCashCredit(credit)), []);
+  const acceptorDoneRef = useRef(false);
+  useEffect(() => {
+    if (!acceptorActive || processing || acceptorDoneRef.current) return;
+    // `total` here: `price` is declared further down this component.
+    if (total > 0 && cashCredit >= total) {
+      acceptorDoneRef.current = true;
+      handleCashProceed({ confirmedBy: "acceptor" });
+    }
+  }, [acceptorActive, cashCredit, total, processing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Timer: only when payment is enabled (business mode)
   useEffect(() => {
     if (!paymentEnabled) return;
+    // A guest who has started inserting money is never sent back mid-payment.
+    if (acceptorActive && cashCredit > 0) return;
     if (timeLeft <= 0) {
       onTimeout();
       return;
     }
     const interval = setInterval(() => setTimeLeft((prev) => prev - 1), 1000);
     return () => clearInterval(interval);
-  }, [timeLeft, paymentEnabled]);
+  }, [timeLeft, paymentEnabled, acceptorActive, cashCredit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Rental or payment disabled → skip
   useEffect(() => {
@@ -539,11 +559,18 @@ export default function PaymentScreen({
     setTimeout(() => onNext(), 600);
   };
 
-  const handleCashProceed = async () => {
+  const handleCashProceed = async (extra = {}) => {
     setProcessing(true);
     setMessage(t.processingCash);
 
-    const paymentRecord = { method: "cash", ...basePaymentRecord };
+    // With a pulse acceptor, record what was inserted and clear the credit,
+    // whether the amount was reached or the operator confirmed by hand.
+    let acceptor = {};
+    if (acceptorActive) {
+      const { inserted, overpaid } = spendCashCredit(price);
+      acceptor = { acceptor: "pulse", inserted, ...(overpaid > 0 ? { overpaid } : {}) };
+    }
+    const paymentRecord = { method: "cash", ...basePaymentRecord, ...acceptor, ...extra };
 
     try {
       if (window.electron?.finalizeCashPayment) {
@@ -905,7 +932,7 @@ export default function PaymentScreen({
               <BoothButton
                 theme={theme}
                 size="lg"
-                onClick={() => setPinPadOpen(true)}
+                onClick={() => { pinArgsRef.current = undefined; setPinPadOpen(true); }}
                 loading={processing}
                 style={{ marginTop: "clamp(18px, 2.6vh, 28px)", width: "100%", maxWidth: 420 }}
               >
@@ -930,14 +957,42 @@ export default function PaymentScreen({
                   ? "Ilagay ang bayad sa machine. Awtomatikong magpapatuloy kapag kumpleto na."
                   : "Insert cash into the acceptor. The session starts automatically once the full amount is received."}
               </p>
-              <p role="status" className="mt-2 text-sm font-medium" style={{ color: theme.muted, fontFamily: generalFont }}>
-                {isTagalog ? "Naghihintay ng bayad…" : "Waiting for payment…"}
-              </p>
+
+              {acceptorActive ? (
+                <div className="mt-4 w-full" style={{ maxWidth: 380 }}>
+                  <div className="flex items-baseline justify-between" style={{ fontFamily: generalFont }}>
+                    <span style={{ ...TYPE.caption, color: theme.muted, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600 }}>
+                      {isTagalog ? "Naipasok" : "Inserted"}
+                    </span>
+                    <span role="status" aria-live="polite" style={{ ...TYPE.title, color: theme.text, fontVariantNumeric: "tabular-nums" }}>
+                      {fmt(cashCredit)}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: theme.line }}>
+                    <div
+                      className="h-full rounded-full transition-[width] duration-300"
+                      style={{ width: `${Math.min(100, price > 0 ? (cashCredit / price) * 100 : 0)}%`, backgroundColor: theme.accent }}
+                    />
+                  </div>
+                  <p className="mt-2 text-sm font-medium" style={{ color: theme.muted, fontFamily: generalFont }}>
+                    {cashCredit >= price
+                      ? (isTagalog ? "Kumpleto na ang bayad…" : "Paid in full…")
+                      : (isTagalog ? `Kulang pa: ${fmt(Math.max(0, price - cashCredit))}` : `${fmt(Math.max(0, price - cashCredit))} to go`)}
+                  </p>
+                  <p className="mt-1 text-xs" style={{ color: theme.muted, fontFamily: generalFont }}>
+                    {isTagalog ? "Walang sukli ang machine." : "The machine does not give change."}
+                  </p>
+                </div>
+              ) : (
+                <p role="status" className="mt-2 text-sm font-medium" style={{ color: theme.muted, fontFamily: generalFont }}>
+                  {isTagalog ? "Naghihintay ng bayad…" : "Waiting for payment…"}
+                </p>
+              )}
 
               {/* Operator override — use if hardware glitches */}
               <button
                 type="button"
-                onClick={() => setPinPadOpen(true)}
+                onClick={() => { pinArgsRef.current = { confirmedBy: "operator" }; setPinPadOpen(true); }}
                 disabled={processing}
                 className="mt-8 text-xs underline opacity-50 disabled:opacity-30"
                 style={{ color: theme.muted, fontFamily: generalFont }}
@@ -1045,7 +1100,7 @@ export default function PaymentScreen({
         onCancel={() => setPinPadOpen(false)}
         onVerified={() => {
           setPinPadOpen(false);
-          handleCashProceed();
+          handleCashProceed(pinArgsRef.current);
         }}
       />
     </motion.div>

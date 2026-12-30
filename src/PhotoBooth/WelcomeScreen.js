@@ -7,6 +7,7 @@ import { DEFAULT_APPEARANCE } from "../utils/appearance";
 import { useLayout } from "../utils/useLayout";
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported } from "../services/usbLiveView";
+import { openCameraStream } from "../utils/camera";
 import { boothTheme, BoothButton, BoothSpinner, TYPE, panelStyle } from "../components/booth/boothUi";
 
 /**
@@ -62,8 +63,8 @@ export default function WelcomeScreen({ eventConfig = {}, event = null, onNext }
     (async () => {
       try {
         const settings = await window.electron?.invoke?.("store:getSettings", {});
-        const constraints = { video: settings?.selectedCameraId ? { deviceId: { exact: settings.selectedCameraId } } : true, audio: false };
-        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        const video = settings?.selectedCameraId ? { deviceId: { exact: settings.selectedCameraId } } : true;
+        stream = await openCameraStream(video, { facingMode: settings?.facingMode ?? "user" });
         if (liveCamRef.current) {
           liveCamRef.current.srcObject = stream;
         }

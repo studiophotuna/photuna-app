@@ -18,10 +18,38 @@ const INPUT =
 const BTN =
   "h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800";
 
+// Where operators get DNP's status library themselves, from DNP. We don't
+// ship DNP's files: these are DNP's own free tools, and the booth finds the
+// library inside them once they are downloaded or installed.
+const DNP_SOURCES = [
+  {
+    models: "DS-RX1 and DS-RX1HS",
+    tool: "DS-RX1 Information Tool",
+    from: "DNP Europe",
+    page: "https://www.dnpphoto.eu/downloads",
+    file: "https://dnp-newprod-wp-content.cellar-c2.services.clever-cloud.com/uploads/2025/08/RX1-Information-2.zip",
+    how: "Download the zip and unpack it (Downloads or Desktop is fine). The library is CyStat64.dll inside the RX1-Information folder.",
+  },
+  {
+    models: "DS620, DS820, DS40 and DS80",
+    tool: "Printer Info",
+    from: "DNP",
+    page: "https://dnpphoto.com/downloads",
+    file: "https://dnpphoto.com/files/downloads/printerinfo_1.2.1.1.zip",
+    how: "Download, unzip and run the installer. The library is cspstat.dll in C:\\DNPPIA\\PrinterInfo.",
+  },
+];
+
+function openLink(url) {
+  const api = typeof window !== "undefined" ? (window.electron || window.api) : null;
+  if (api?.openExternal) api.openExternal(url);
+  else window.open(url, "_blank", "noopener");
+}
+
 function noteText(note) {
   if (!note) return null;
   if (note === "hiti_sdk_needed") return "HiTi printers can't be read yet (HiTi's developer kit is needed). The booth counts its prints instead.";
-  if (note === "dnp_library_missing") return "DNP's status library wasn't found on this PC. Install DNP's Printer Info, or choose the library below. Until then the booth counts prints.";
+  if (note === "dnp_library_missing") return "DNP's status library wasn't found on this PC. Get it from DNP (see Get DNP's status library), then Refresh. Until then the booth counts prints.";
   if (note === "busy") return "The printer is busy, so it wasn't asked (DNP advises not to while printing). Showing the booth's count.";
   if (note.startsWith("dnp_error")) return "The printer didn't answer. Check it's on and connected by USB. Showing the booth's count.";
   return null;
@@ -158,8 +186,29 @@ export default function PrintsLeftSettings({ ui }) {
         <div className="mt-4 text-xs font-medium text-slate-700 dark:text-slate-200">DNP status library</div>
         <p className="mt-1 break-all text-xs text-slate-500 dark:text-slate-400">
           {data?.libraries?.length
-            ? data.libraries.map((l) => `${l.file} (${l.bits}-bit)`).join("; ")
-            : "Not found. It comes with DNP's Printer Info and Status App."}
+            ? `Found: ${data.libraries.map((l) => `${l.file} (${l.bits}-bit)`).join("; ")}`
+            : "Not found on this PC yet."}
+        </p>
+
+        <div className="mt-4 text-xs font-medium text-slate-700 dark:text-slate-200">Get DNP&apos;s status library</div>
+        <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          To read prints left from a DNP printer, download DNP&apos;s free tool for your model from DNP. The booth finds the library by itself; press Refresh afterwards.
+        </p>
+        <ul className="mt-2 space-y-3">
+          {DNP_SOURCES.map((src) => (
+            <li key={src.tool} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{src.models}</div>
+              <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{src.tool}, from {src.from}</div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{src.how}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className={BTN} onClick={() => openLink(src.file)}>Download</button>
+                <button type="button" className={BTN} onClick={() => openLink(src.page)}>DNP&apos;s download page</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          Saved it somewhere else? Point the booth at it:
         </p>
         <button type="button" className={`${BTN} mt-2`} onClick={choose}>Choose the library…</button>
       </div>

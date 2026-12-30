@@ -120,12 +120,18 @@ module.exports = function registerPrinterMedia({ safeHandle, store, app, getPrin
     const roots = [];
     if (process.resourcesPath) roots.push(path.join(process.resourcesPath, "vendor", "dnp"));
     roots.push(path.join(__dirname, "vendor", "dnp"));
-    const programDirs = [process.env["ProgramFiles"], process.env["ProgramFiles(x86)"], "C:\\"].filter(Boolean);
+    // DNP's installers use Program Files or C:\ (Printer Info: C:\DNPPIA);
+    // the RX1 tool is a zip operators usually unpack in Downloads or Desktop.
+    const home = os.homedir();
+    const programDirs = [
+      process.env["ProgramFiles"], process.env["ProgramFiles(x86)"], "C:\\",
+      path.join(home, "Downloads"), path.join(home, "Desktop"), path.join(home, "Documents"),
+    ].filter(Boolean);
     for (const base of programDirs) {
       let entries = [];
       try { entries = fs.readdirSync(base, { withFileTypes: true }); } catch {}
       for (const e of entries) {
-        if (e.isDirectory() && /dnp|printer ?info|rx1|dai nippon/i.test(e.name)) roots.push(path.join(base, e.name));
+        if (e.isDirectory() && /dnp|printer ?info|rx1|dai nippon|information/i.test(e.name)) roots.push(path.join(base, e.name));
       }
     }
     const files = findFiles(roots, ["CyStat64.dll", "CyStat.dll", "CspStat.dll"], 3);

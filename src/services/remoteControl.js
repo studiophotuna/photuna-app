@@ -1,6 +1,18 @@
 // src/services/remoteControl.js
 import { supabase } from './supabase';
 
+// Booth channels are private (migration 041): only the booth's own account
+// may join or send. A private channel needs the signed-in user's token on the
+// realtime connection before it subscribes.
+const CHANNEL_CONFIG = { private: true, broadcast: { self: true } };
+function ensureRealtimeAuth() {
+  try {
+    return Promise.resolve(supabase.realtime.setAuth()).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
+}
+
 let activeChannel = null;
 
 /**
@@ -16,19 +28,20 @@ export function subscribeToRemoteCommands(boothId, onCommand) {
   }
 
   const channel = supabase.channel(`booth:${boothId}`, {
-    config: { broadcast: { self: true } }
+    config: CHANNEL_CONFIG
   });
 
-  channel
-    .on('broadcast', { event: 'remote-command' }, ({ payload }) => {
-      console.log('[remoteControl] received command:', payload);
-      if (typeof onCommand === 'function') {
-        onCommand(payload);
-      }
-    })
-    .subscribe((status) => {
+  channel.on('broadcast', { event: 'remote-command' }, ({ payload }) => {
+    console.log('[remoteControl] received command:', payload);
+    if (typeof onCommand === 'function') {
+      onCommand(payload);
+    }
+  });
+  ensureRealtimeAuth().then(() => {
+    channel.subscribe((status) => {
       console.log('[remoteControl] channel status:', status);
     });
+  });
 
   activeChannel = channel;
 
@@ -67,10 +80,10 @@ export async function sendRemoteCommand(boothId, action, payload = {}) {
     const timer = setTimeout(() => settle({ ok: false, error: 'Send timed out' }), 8000);
 
     channel = supabase.channel(`booth:${boothId}`, {
-      config: { broadcast: { self: true } }
+      config: CHANNEL_CONFIG
     });
 
-    channel.subscribe(async (status) => {
+    ensureRealtimeAuth().then(() => channel.subscribe(async (status) => {
       if (status !== 'SUBSCRIBED') return;
       clearTimeout(timer);
       try {
@@ -83,7 +96,7 @@ export async function sendRemoteCommand(boothId, action, payload = {}) {
       } catch (err) {
         settle({ ok: false, error: err?.message });
       }
-    });
+    }));
   });
 }
 
@@ -123,17 +136,16 @@ export async function sendCommandAndWaitForAck(boothId, action, commandPayload =
 
     // Single channel: subscribe first to catch the ACK, then send the command
     channel = supabase.channel(`booth:${boothId}`, {
-      config: { broadcast: { self: true } }
+      config: CHANNEL_CONFIG
     });
 
-    channel
-      .on('broadcast', { event: 'remote-command-ack' }, ({ payload }) => {
-        if (!action || payload?.action === action) {
-          clearTimeout(timer);
-          settle({ ok: true, payload });
-        }
-      })
-      .subscribe(async (status) => {
+    channel.on('broadcast', { event: 'remote-command-ack' }, ({ payload }) => {
+      if (!action || payload?.action === action) {
+        clearTimeout(timer);
+        settle({ ok: true, payload });
+      }
+    });
+    ensureRealtimeAuth().then(() => channel.subscribe(async (status) => {
         if (status !== 'SUBSCRIBED') return;
         // Send on the same channel we are already subscribed to
         const result = await channel.send({
@@ -145,7 +157,7 @@ export async function sendCommandAndWaitForAck(boothId, action, commandPayload =
           clearTimeout(timer);
           settle({ ok: false, error: `Send failed: ${result}` });
         }
-      });
+      }));
   });
 }
 
@@ -166,10 +178,10 @@ export function sendRemoteAck(boothId, action, payload = {}) {
     const timer = setTimeout(() => settle({ ok: false, error: 'Ack timed out' }), 6000);
 
     channel = supabase.channel(`booth:${boothId}`, {
-      config: { broadcast: { self: true } }
+      config: CHANNEL_CONFIG
     });
 
-    channel.subscribe(async (status) => {
+    ensureRealtimeAuth().then(() => channel.subscribe(async (status) => {
       if (status !== 'SUBSCRIBED') return;
       clearTimeout(timer);
       try {
@@ -182,6 +194,6 @@ export function sendRemoteAck(boothId, action, payload = {}) {
       } catch (err) {
         settle({ ok: false, error: err?.message });
       }
-    });
+    }));
   });
 }

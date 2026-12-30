@@ -28,6 +28,8 @@ import { getDeviceIdentity, deviceTypeLabel, deviceDisplayName, takesSeat, isNat
 import { openCameraStream } from "../utils/camera";
 import WebhooksSettings from "../components/settings/WebhooksSettings";
 import CashAcceptorSettings from "../components/settings/CashAcceptorSettings";
+import PrintsLeftSettings from "../components/settings/PrintsLeftSettings";
+import { getPrintsLeft, printerFigure, printsLeftAvailable } from "../services/printsLeft";
 import { isPulseAcceptorReady, getCashAcceptorConfig } from "../services/cashAcceptor";
 import { buildReceiptHtml, loadLogoDataUrl, formatReceiptMoney, formatReceiptDate } from "../lib/receiptDocument";
 import SubscriptionSummary from "../components/subscription/SubscriptionSummary";
@@ -1976,6 +1978,14 @@ This cannot be undone.`
   const [paymentProviders, setPaymentProviders] = useState({ ...DEFAULT_BUSINESS.payment.providers });
   const [cashMode, setCashMode] = useState("manual"); // "manual" | "hardware"
   const [cashHardwareDetected, setCashHardwareDetected] = useState(false);
+  // Prints left on the selected printer, for the home Booth readiness card.
+  const [homePrintsLeft, setHomePrintsLeft] = useState(null);
+  useEffect(() => {
+    if (!printsLeftAvailable()) return undefined;
+    let cancelled = false;
+    getPrintsLeft().then((res) => { if (!cancelled) setHomePrintsLeft(printerFigure(res, selectedPrinter)); });
+    return () => { cancelled = true; };
+  }, [selectedPrinter, activeMain]);
   // A pulse coin/bill acceptor set up on this booth (Booth setup → Integrations).
   // Only that driver counts money today; serial-port detection alone can't.
   const [pulseAcceptorReady, setPulseAcceptorReady] = useState(() => isPulseAcceptorReady());
@@ -4295,16 +4305,22 @@ This cannot be undone.`
 
     loadBooths();
 
+    // Private (migration 041): the topic carries the user id and only that
+    // account may join it.
     const channel = supabase
-      .channel('booths-status')
+      .channel(`booths-status:${user.id}`, { config: { private: true } })
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'booths', filter: `user_id=eq.${user.id}` },
         () => loadBooths()  // reload whenever any booth row changes
-      )
-      .subscribe();
+      );
+    let closed = false;
+    Promise.resolve()
+      .then(() => supabase.realtime.setAuth())
+      .catch(() => {})
+      .then(() => { if (!closed) channel.subscribe(); });
 
-    return () => { channel.unsubscribe(); };
+    return () => { closed = true; channel.unsubscribe(); };
   }, [user?.id, loadBooths]);
 
   // Send a command and wait for the booth to acknowledge it
@@ -4314,12 +4330,14 @@ This cannot be undone.`
       'restart-booth':    'Restarting booth…',
       'stop-booth':       'Stopping booth…',
       'update-event':     'Pushing event…',
+      'mark-paid':        'Marking the payment as paid…',
     };
     const successLabels = {
       ping:               'Booth is online and responding',
       'restart-booth':    'Booth is restarting',
       'stop-booth':       'Booth closed',
       'update-event':     'Event pushed to booth',
+      'mark-paid':        'Payment marked as paid — the guest can continue',
     };
 
     showToast(labels[action] ?? `Sending "${action}"…`);
@@ -4334,7 +4352,12 @@ This cannot be undone.`
         setTimeout(() => loadBooths(), 4000);
       } else if (result?.timedOut) {
         showToast('Booth did not respond — it may be offline or busy');
+      } else if (result?.ok && result?.payload?.payload?.ok === false) {
+        // The booth answered but couldn't do it (e.g. the payment already ended).
+        showToast(result.payload.payload.error || `"${action}" could not be done`);
+        if (action === 'mark-paid') setTimeout(() => loadBooths(), 1500);
       } else if (result?.ok) {
+        if (action === 'mark-paid') setTimeout(() => loadBooths(), 1500);
         showToast(successLabels[action] ?? `"${action}" confirmed`);
       } else {
         showToast(result?.error ?? `Failed: "${action}"`);
@@ -7082,8 +7105,11 @@ This cannot be undone.`
 
     // Everything the booth needs before guests arrive, in one strip. Each item
     // opens the place where it is set up.
+    const printsLeftHint = typeof homePrintsLeft?.remaining === "number"
+      ? `${homePrintsLeft.remaining} prints left${homePrintsLeft.source === "counted" ? " (counted)" : ""}`
+      : null;
     const readiness = [
-      { label: "Printer", ok: printerOnline, value: printerOnline ? "Online" : "Offline", hint: printerOnline ? (selectedPrinter || "Ready to print") : (printerStatusText || "No printer selected"), onClick: () => openSettingsTab("printing") },
+      { label: "Printer", ok: printerOnline, value: printerOnline ? "Online" : "Offline", hint: printerOnline ? (printsLeftHint || selectedPrinter || "Ready to print") : (printerStatusText || "No printer selected"), onClick: () => openSettingsTab("printing") },
       { label: "Camera", ok: cameraOnline, value: cameraOnline ? "Ready" : "Not detected", hint: cameraOnline ? "Capturing at the set resolution" : "Connect a webcam or USB camera", onClick: () => openSettingsTab("camera") },
       { label: "Storage", ok: storageOk, value: storageOk ? "Configured" : "Not set", hint: storageOk ? "Sessions are saved on this PC" : "Choose where sessions are saved", onClick: () => openSettingsTab("storage") },
       { label: "Plan", ok: planOk, value: licenseLoading && !plan ? "…" : planDisplayName, hint: planOk ? "Active" : "Choose a plan to remove limits", onClick: () => setActiveMain("subscription") },
@@ -10472,6 +10498,42 @@ This cannot be undone.`
                               : 'Never'}
                           </div>
 
+                          {/* Prints left on the booth's printer (booths.media, migration 041) */}
+                          {typeof booth.media?.remaining === 'number' && (
+                            <div className="text-xs text-slate-500 mt-1">
+                              Prints left: <span className="font-semibold text-slate-700 dark:text-slate-200">{booth.media.remaining}</span>
+                              {booth.media.initial ? ` of ${booth.media.initial}` : ''}
+                              {booth.media.printer ? ` · ${booth.media.printer}` : ''}
+                              {booth.media.source === 'counted' ? ' (counted)' : ''}
+                            </div>
+                          )}
+
+                          {/* Stuck acceptor payment (booths.alert, migration 041) */}
+                          {booth.alert?.type === 'payment_stuck' && (
+                            <div role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-500/30 dark:bg-amber-500/10">
+                              <div className="text-sm font-semibold text-amber-800 dark:text-amber-200">
+                                Payment stuck{booth.alert.scope === 'extra_copies' ? ' (extra copies)' : ''}
+                              </div>
+                              <p className="mt-0.5 text-xs text-amber-800/80 dark:text-amber-200/80">
+                                {booth.alert.currency} {Number(booth.alert.inserted || 0).toFixed(2)} of {booth.alert.currency} {Number(booth.alert.amountDue || 0).toFixed(2)} inserted
+                                {booth.alert.since ? ` · since ${new Date(booth.alert.since).toLocaleTimeString()}` : ''}. The acceptor may have jammed.
+                              </p>
+                              {booth.is_online && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (window.confirm(`Mark this payment on "${booth.name}" as paid? The guest continues without inserting the rest.`)) {
+                                      sendCommandToBooth(booth.id, 'mark-paid', { scope: booth.alert.scope });
+                                    }
+                                  }}
+                                  className="mt-2 inline-flex items-center justify-center rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-700"
+                                >
+                                  Mark as paid
+                                </button>
+                              )}
+                            </div>
+                          )}
+
                           {booth.is_online ? (
                             <div className="flex flex-wrap gap-2 mt-4">
                               <button
@@ -11786,6 +11848,10 @@ This cannot be undone.`
                           )}
                         </div>
                       </div>
+                    )}
+
+                    {activeSettingsTab === "printing" && (
+                      <PrintsLeftSettings ui={{ CardHeading, cardClass }} />
                     )}
 
                     {activeSettingsTab === "storage" && (

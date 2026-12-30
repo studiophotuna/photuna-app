@@ -11,6 +11,8 @@ import { GATEWAY_SUPPORTED_CURRENCIES } from "../lib/gatewayCurrencies";
 import { templateDesignOverlay, mergeOverlays } from "../lib/templateDesign";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, logoOnEveryScreen } from "../components/booth/boothUi";
 import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit } from "../services/cashAcceptor";
+import { registerOperatorAction } from "../services/operatorActions";
+import { reportStuckPayment, clearPaymentAlert, STUCK_PAYMENT_MS } from "../services/paymentAlerts";
 
 /* ---------------------------- Helpers ---------------------------- */
 function formatMoney(amount = 0, currency = "PHP") {
@@ -1754,7 +1756,7 @@ export default function FrameFilterScreen({
   /* - If host API exists -> chargeAdditionalPayment({amount})           */
   /* - Else simulate success                                             */
   /* ------------------------------------------------------------------ */
-  const confirmAndProceedFromPopup = async (forcedMethod) => {
+  const confirmAndProceedFromPopup = async (forcedMethod, recordExtra = {}) => {
     setError("");
 
     if (!allowExtraCopies || additionalFee <= 0) {
@@ -1808,6 +1810,7 @@ export default function FrameFilterScreen({
             sessionId: sessionId || null,
             timestamp: Date.now(),
             ...acceptor,
+            ...recordExtra,
           });
         } catch (err) {
           console.warn("[extra copies] could not record the cash payment:", err?.message);
@@ -1876,6 +1879,38 @@ export default function FrameFilterScreen({
       setIsProcessingPayment(false);
     }
   };
+
+  // Acceptor jam on extra copies: the operator can mark them as paid from the
+  // operator options (operator password). Guests never see a button.
+  const acceptorCreditRef = useRef(acceptorCredit);
+  acceptorCreditRef.current = acceptorCredit;
+  useEffect(() => {
+    if (!popupOpen || !popupAcceptorActive) return undefined;
+    return registerOperatorAction({
+      id: "extra-copies-mark-paid",
+      label: "Mark extra copies as paid",
+      description: () => `For an acceptor jam. Inserted so far: ${formatMoney(acceptorCreditRef.current, currency)} of ${formatMoney(additionalFee, currency)}.`,
+      // extra: { confirmedBy: "remote" } when sent from Remote booths.
+      run: (extra = {}) => {
+        popupAcceptorDoneRef.current = true;
+        if (paymentMethod !== "cash") setPaymentMethod("cash");
+        return confirmAndProceedFromPopup("cash", { confirmedBy: "operator", reason: "acceptor_jam", ...extra });
+      },
+    });
+  }, [popupOpen, popupAcceptorActive, additionalFee, currency, paymentMethod]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Stuck extra-copies payment: part-paid, no new money for 2 minutes.
+  useEffect(() => {
+    if (!popupOpen || !popupAcceptorActive || isProcessingPayment) return undefined;
+    if (acceptorCredit <= 0 || acceptorCredit >= additionalFee) return undefined;
+    const t = setTimeout(() => {
+      reportStuckPayment({ scope: "extra_copies", amountDue: additionalFee, inserted: acceptorCredit, currency });
+    }, STUCK_PAYMENT_MS);
+    return () => clearTimeout(t);
+  }, [popupOpen, popupAcceptorActive, isProcessingPayment, acceptorCredit, additionalFee, currency]);
+  useEffect(() => {
+    if (!popupOpen || isProcessingPayment) clearPaymentAlert();
+  }, [popupOpen, isProcessingPayment]);
 
   // Pulse acceptor: money going in picks Cash, and reaching the fee confirms
   // and prints, as on the payment screen.
@@ -2507,7 +2542,7 @@ export default function FrameFilterScreen({
                         <div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${Math.min(100, additionalFee > 0 ? (acceptorCredit / additionalFee) * 100 : 0)}%`, backgroundColor: theme.accent }} />
                       </div>
                       <p className="mt-1" style={{ ...TYPE.caption, color: theme.muted }}>
-                        {tl ? "Walang sukli ang machine. Puwede ring kumpirmahin ng operator." : "The machine does not give change. The operator can also confirm below."}
+                        {tl ? "Walang sukli ang machine." : "The machine does not give change."}
                       </p>
                     </div>
                   ) : (
@@ -2520,17 +2555,27 @@ export default function FrameFilterScreen({
                       </p>
                     </>
                   )}
-                  <BoothButton
-                    theme={theme}
-                    fullWidth
-                    loading={isProcessingPayment}
-                    onClick={() => confirmAndProceedFromPopup()}
-                    style={{ marginTop: 18 }}
-                  >
-                    {isProcessingPayment
-                      ? (tl ? "Pinoproseso…" : "Processing…")
-                      : (tl ? "Kumpirmahin ang bayad at i-print" : "Confirm payment and print")}
-                  </BoothButton>
+                  {/* With a bill/coin acceptor the machine is the only way to pay:
+                      no operator confirm button. */}
+                  {popupAcceptorActive ? (
+                    isProcessingPayment && (
+                      <p role="status" className="mt-3" style={{ ...TYPE.caption, color: theme.muted }}>
+                        {tl ? "Pinoproseso…" : "Processing…"}
+                      </p>
+                    )
+                  ) : (
+                    <BoothButton
+                      theme={theme}
+                      fullWidth
+                      loading={isProcessingPayment}
+                      onClick={() => confirmAndProceedFromPopup()}
+                      style={{ marginTop: 18 }}
+                    >
+                      {isProcessingPayment
+                        ? (tl ? "Pinoproseso…" : "Processing…")
+                        : (tl ? "Kumpirmahin ang bayad at i-print" : "Confirm payment and print")}
+                    </BoothButton>
+                  )}
                 </div>
               )}
 

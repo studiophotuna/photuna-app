@@ -139,7 +139,7 @@ export default function CashAcceptorSettings({ ui, currency = "PHP" }) {
           <li>Once the amount due is reached, the session (or the extra copies) continues by itself.</li>
           <li>The payment screen's timer pauses once money goes in, so a guest is never sent back mid-payment.</li>
           <li>No change is given. Anything over the price is recorded with the payment.</li>
-          <li>The operator can still confirm by hand if the acceptor jams.</li>
+          <li>Guests pay only through the machine: there is no operator button on screen. If the acceptor jams, hold the top-left corner for 3 seconds (or press Esc), enter your password and choose Mark this payment as paid.</li>
         </ul>
         <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
           Serial acceptors (ITL, JCM, MEI, ccTalk) need their own driver and aren&apos;t supported yet.

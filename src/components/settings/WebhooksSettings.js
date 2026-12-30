@@ -8,7 +8,7 @@ import React, { useMemo, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import {
   WEBHOOK_MOMENTS,
-  LUMABOOTH_MOMENTS,
+  TRIGGER_MOMENTS,
   getWebhookConfig,
   saveWebhookConfig,
   testWebhook,
@@ -56,13 +56,13 @@ export default function WebhooksSettings({ ui }) {
   }, []);
 
   const single = cfg.mode === "single";
-  const lumabooth = single && cfg.format === "lumabooth";
-  const tickLumaBooth = () =>
+  const queryFormat = single && cfg.format === "query";
+  const tickTriggerEvents = () =>
     setCfg((prev) =>
       saveWebhookConfig({
         ...prev,
         moments: Object.fromEntries(
-          WEBHOOK_MOMENTS.map((m) => [m.id, { ...prev.moments[m.id], enabled: LUMABOOTH_MOMENTS.includes(m.id) }])
+          WEBHOOK_MOMENTS.map((m) => [m.id, { ...prev.moments[m.id], enabled: TRIGGER_MOMENTS.includes(m.id) }])
         ),
       })
     );
@@ -80,7 +80,7 @@ export default function WebhooksSettings({ ui }) {
     2
   );
 
-  const exampleLumaBooth = [
+  const exampleQuery = [
     "?event_type=session_start&param1=Print",
     "?event_type=countdown_start&param1=5",
     "?event_type=countdown&param1=20",
@@ -126,8 +126,8 @@ export default function WebhooksSettings({ ui }) {
                 Address
               </label>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                {lumabooth
-                  ? "Receives a GET for each moment ticked below, in LumaBooth's format."
+                {queryFormat
+                  ? "Receives a GET for each moment ticked below, with the event in the address."
                   : "Receives a POST with a JSON message for each moment ticked below."}
               </p>
               <input
@@ -148,7 +148,7 @@ export default function WebhooksSettings({ ui }) {
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Format</div>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    LumaBooth-compatible sends ?event_type=…&amp;param1=…, so a script written for LumaBooth works unchanged.
+                    Event-type query sends ?event_type=…&amp;param1=…, the format many photo booth apps use, so existing light and trigger scripts work unchanged.
                   </p>
                 </div>
                 <SettingSegmented
@@ -157,7 +157,7 @@ export default function WebhooksSettings({ ui }) {
                   onChange={(v) => update({ format: v })}
                   options={[
                     { value: "json", short: "JSON (POST)", label: "JSON (POST)" },
-                    { value: "lumabooth", short: "LumaBooth-compatible", label: "LumaBooth-compatible" },
+                    { value: "query", short: "Event-type query (GET)", label: "Event-type query (GET)" },
                   ]}
                 />
               </div>
@@ -209,10 +209,10 @@ export default function WebhooksSettings({ ui }) {
           >
             <button
               type="button"
-              onClick={tickLumaBooth}
+              onClick={tickTriggerEvents}
               className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              Tick LumaBooth&apos;s events
+              Tick the standard trigger events
             </button>
           </CardHeading>
           <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-700">
@@ -281,8 +281,8 @@ export default function WebhooksSettings({ ui }) {
             In a web browser, only https:// addresses work. For a device on your local network (http://), run the booth in the Windows or iPad app.
           </p>
         )}
-        <div className="mt-4 text-xs font-medium text-slate-700 dark:text-slate-200">{lumabooth ? "Example calls" : "Example JSON message"}</div>
-        <pre className="mt-1 overflow-x-auto rounded-lg bg-slate-100 p-3 text-[11px] leading-relaxed text-slate-700 dark:bg-slate-800 dark:text-slate-200">{lumabooth ? exampleLumaBooth : exampleMessage}</pre>
+        <div className="mt-4 text-xs font-medium text-slate-700 dark:text-slate-200">{queryFormat ? "Example calls" : "Example JSON message"}</div>
+        <pre className="mt-1 overflow-x-auto rounded-lg bg-slate-100 p-3 text-[11px] leading-relaxed text-slate-700 dark:bg-slate-800 dark:text-slate-200">{queryFormat ? exampleQuery : exampleMessage}</pre>
         <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
           Countdown and photo moments add details such as the shot number. Session finished adds whether it completed or was cancelled.
         </p>

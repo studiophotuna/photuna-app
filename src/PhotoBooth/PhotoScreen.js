@@ -388,7 +388,7 @@ export default function PhotoScreen({
     emitBoothEvent("countdown_started", { shot: photosTaken + 1, of: cfgShots, seconds: timer });
   }, [previewReady, isCapturing, photosTaken, cfgShots]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Webhook: countdown progress, once per second (LumaBooth's "countdown").
+  // Webhook: countdown progress, once per second (the "countdown" trigger event).
   const tickAnnouncedRef = useRef("");
   useEffect(() => {
     if (!previewReady || isCapturing || photosTaken >= cfgShots) return;

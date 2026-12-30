@@ -14,7 +14,7 @@ import AdminDashboard, { DEFAULT_SCREEN_TIMERS } from "../screens/AdminDashboard
 import lazyWithRetry from "../utils/lazyWithRetry";
 import { installDemoCamera, makeDemoBoothApi } from "./demoBooth";
 import supabase from "../services/supabase";
-import { SIGNATURE_DESIGNS, buildSignatureTemplate, buildSignatureFrame, signatureFrameId } from "../lib/signatureCollection";
+import { SIGNATURE_DESIGNS, buildSignatureTemplate, buildSignatureFrame, signatureFrames, signatureTemplateId } from "../lib/signatureCollection";
 import demoLogo from "./demo-assets/logo-dark.png";
 import demoWelcomeBackground from "./demo-assets/welcome-paper.jpg";
 import { DEFAULT_GUEST_EXPERIENCE, newSurveyQuestion } from "../utils/guestExperience";
@@ -57,11 +57,12 @@ const SIGNATURE_DEMO_URLS = Object.fromEntries(
   signatureFiles.keys().map((k) => [k.replace("./", ""), absoluteUrl(signatureFiles(k))])
 );
 const SIG_TEMPLATES = SIGNATURE_DESIGNS.map(buildSignatureTemplate);
+// Every style of every design, tagged with its design so events can pick them.
 const SIG_FRAMES = SIGNATURE_DESIGNS
-  .map((d) => buildSignatureFrame(d, SIGNATURE_DEMO_URLS[d.storagePath.split("/").pop()]))
+  .flatMap((d) => signatureFrames(d).map((fr) => ({ ...buildSignatureFrame(d, SIGNATURE_DEMO_URLS[fr.storagePath.split("/").pop()], fr), designKey: d.key })))
   .filter((fr) => Object.values(fr.previews)[0]?.originalDataUrl);
-const sigTemplates = (keys) => SIG_TEMPLATES.filter((t) => keys.some((k) => t.id === `sig-${k}`));
-const sigFrames = (keys) => SIG_FRAMES.filter((fr) => keys.some((k) => fr.id === signatureFrameId({ key: k })));
+const sigTemplates = (keys) => SIG_TEMPLATES.filter((t) => keys.some((k) => t.id === signatureTemplateId({ key: k })));
+const sigFrames = (keys) => SIG_FRAMES.filter((fr) => keys.includes(fr.designKey)).map(({ designKey, ...fr }) => fr);
 const CORPORATE_DESIGNS = ["edition-onyx", "maison-chrome", "edition-alloy", "edition-noir", "edition-corvus", "atelier-studio-photuna-2x6-4"];
 const WEDDING_DESIGNS = ["maison-ecru", "edition-perla", "edition-plume", "edition-fleur"];
 
@@ -115,7 +116,7 @@ const store = {
     { id: "demo-4", name: "BGC Pop-up Market", date: iso(-35), created: iso(-50), sessions: mkSessions(9, 2), settings: {}, appliedTemplates: [], appliedFrames: [] },
   ],
   templates: SIG_TEMPLATES,
-  frames: SIG_FRAMES,
+  frames: SIG_FRAMES.map(({ designKey, ...fr }) => fr),
   tones: [],
   palettes: [],
 };

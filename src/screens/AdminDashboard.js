@@ -11,6 +11,7 @@ import {
   hasSignatureAccess,
   signatureTemplateId,
   signatureFrameId,
+  signatureFrames,
   isSignatureId,
   buildSignatureTemplate,
   buildSignatureFrame,
@@ -2313,11 +2314,20 @@ This cannot be undone.`
   // Storage refuses the download otherwise.
   const signatureAccess = hasSignatureAccess(gating);
 
+  // A design can come in several styles (same layout, another look). One
+  // Apply downloads every style and attaches them all to the template, the
+  // original as the active frame, so guests can pick between them.
+  const signatureFrameInLibrary = (design, frameId) =>
+    frames.find((f) => f.id === frameId && f.previews?.[design.layout]?.originalDataUrl) ?? null;
+
   const handleApplySignatureDesign = async (design) => {
     if (!currentEvent || signatureBusyKey) return;
     const tplId = signatureTemplateId(design);
-    const frmId = signatureFrameId(design);
-    if (currentEvent?.appliedTemplates?.some((t) => t.id === tplId)) {
+    const designFrames = signatureFrames(design);
+    const frameIds = designFrames.map(signatureFrameId);
+    const appliedTpl = currentEvent?.appliedTemplates?.find((t) => t.id === tplId) ?? null;
+    const appliedHasAll = !!appliedTpl && frameIds.every((id) => appliedTpl.previewMeta?.attachedFrameIds?.includes(id));
+    if (appliedHasAll) {
       showToast(`"${design.name}" is already applied to ${currentEvent.name}`);
       return;
     }
@@ -2325,47 +2335,68 @@ This cannot be undone.`
     // No template-limit check: signature designs don't count toward it.
     const existingTpl = templates.find((t) => t.id === tplId) ?? null;
 
-    let frame = frames.find((f) => f.id === frmId && f.previews?.[design.layout]?.originalDataUrl) ?? null;
-    if (!frame && !signatureAccess) {
+    const missing = designFrames.filter((fr) => !signatureFrameInLibrary(design, signatureFrameId(fr)));
+    if (missing.length && !signatureAccess) {
       showToast("The Signature Collection is included with Pro. Subscribe to add new designs.");
       return;
     }
 
     setSignatureBusyKey(design.key);
     try {
-      if (!frame) {
+      const downloaded = [];
+      for (const fr of missing) {
         try {
-          const overlay = await downloadSignatureOverlay(supabase, design);
-          frame = buildSignatureFrame(design, overlay);
+          const overlay = await downloadSignatureOverlay(supabase, fr);
+          downloaded.push(buildSignatureFrame(design, overlay, fr));
         } catch (err) {
           showToast(
-            err?.code === "not_entitled"
-              ? "Couldn't download this design. Your plan may have just changed — refresh your subscription and try again."
-              : "Couldn't download this design. Check your internet connection and try again."
+            err?.code !== "not_entitled"
+              ? "Couldn't download this design. Check your internet connection and try again."
+              : signatureAccess
+                ? "This design isn't available yet. Try again in a few minutes."
+                : "Couldn't download this design. Your plan may have just changed — refresh your subscription and try again."
           );
           return;
         }
       }
 
-      const tpl = existingTpl ?? buildSignatureTemplate(design);
-      const nextFrames = frames.some((f) => f.id === frmId)
-        ? frames.map((f) => (f.id === frmId ? frame : f))
-        : [frame, ...frames];
-      const nextTemplates = existingTpl ? templates : [tpl, ...templates];
+      // Keep any edits the operator made to the template; just make sure it
+      // carries every style of the design.
+      const tpl = existingTpl
+        ? {
+            ...existingTpl,
+            previewMeta: {
+              ...(existingTpl.previewMeta ?? {}),
+              attachedFrameIds: [...new Set([...(existingTpl.previewMeta?.attachedFrameIds ?? []), ...frameIds])],
+              activeFrameId: existingTpl.previewMeta?.activeFrameId ?? frameIds[0],
+            },
+          }
+        : buildSignatureTemplate(design);
+      const replaced = new Map(downloaded.map((f) => [f.id, f]));
+      const nextFrames = [
+        ...downloaded.filter((f) => !frames.some((x) => x.id === f.id)),
+        ...frames.map((f) => replaced.get(f.id) ?? f),
+      ];
+      const nextTemplates = existingTpl ? templates.map((t) => (t.id === tplId ? tpl : t)) : [tpl, ...templates];
 
       const evCopy = JSON.parse(JSON.stringify(currentEvent));
       evCopy.appliedTemplates = evCopy.appliedTemplates ?? [];
-      evCopy.appliedTemplates.push({ id: tpl.id, name: tpl.name, previewMeta: tpl.previewMeta ?? null });
+      const entry = { id: tpl.id, name: tpl.name, previewMeta: tpl.previewMeta ?? null };
+      if (appliedTpl) evCopy.appliedTemplates = evCopy.appliedTemplates.map((t) => (t.id === tplId ? { ...t, ...entry } : t));
+      else evCopy.appliedTemplates.push(entry);
       const nextEvents = events.map((e) => (e.id === evCopy.id ? evCopy : e));
 
       await persistAll({ nextTemplates, nextFrames, nextEvents });
 
+      const styles = frameIds.length > 1 ? ` with ${frameIds.length} styles` : "";
       const slotCount = tpl.previewMeta?.slots?.length ?? 0;
-      if (slotCount > numberOfShots) {
+      if (appliedTpl) {
+        showToast(`Added the new styles of "${design.name}"`);
+      } else if (slotCount > numberOfShots) {
         setNumberOfShots(slotCount);
-        showToast(`"${design.name}" applied — shots per session updated to ${slotCount} to match its openings`);
+        showToast(`"${design.name}" applied${styles} — shots per session updated to ${slotCount} to match its openings`);
       } else {
-        showToast(`"${design.name}" applied to ${currentEvent.name}`);
+        showToast(`"${design.name}" applied${styles} to ${currentEvent.name}`);
       }
     } finally {
       setSignatureBusyKey(null);
@@ -4909,8 +4940,13 @@ This cannot be undone.`
                         <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 snap-x snap-mandatory scroll-smooth">
                           {SIGNATURE_DESIGNS.filter((d) => (sampleFormatFilter === "all" || d.layout === sampleFormatFilter) && (signatureCollectionFilter === "all" || d.collection === signatureCollectionFilter)).map((design) => {
                             const tplId = signatureTemplateId(design);
-                            const alreadyApplied = currentEvent?.appliedTemplates?.some((t) => t.id === tplId) ?? false;
-                            const owned = frames.some((f) => f.id === signatureFrameId(design) && f.previews?.[design.layout]?.originalDataUrl);
+                            const styleIds = signatureFrames(design).map(signatureFrameId);
+                            const appliedEntry = currentEvent?.appliedTemplates?.find((t) => t.id === tplId) ?? null;
+                            const alreadyApplied = !!appliedEntry && styleIds.every((id) => appliedEntry.previewMeta?.attachedFrameIds?.includes(id));
+                            const newStyles = appliedEntry && !alreadyApplied
+                              ? styleIds.filter((id) => !appliedEntry.previewMeta?.attachedFrameIds?.includes(id)).length
+                              : 0;
+                            const owned = styleIds.every((id) => signatureFrameInLibrary(design, id));
                             const locked = !signatureAccess && !owned;
                             const busy = signatureBusyKey === design.key;
                             return (
@@ -4925,7 +4961,7 @@ This cannot be undone.`
                                 </div>
                                 <div>
                                   <div className="text-xs font-semibold text-slate-800 truncate">{design.name}</div>
-                                  <div className="text-[10px] text-slate-400 truncate">{design.occasion} · {design.slots.length} {design.slots.length === 1 ? "photo" : "photos"} · {design.layout}</div>
+                                  <div className="text-[10px] text-slate-400 truncate">{design.occasion} · {design.slots.length} {design.slots.length === 1 ? "photo" : "photos"} · {design.layout}{styleIds.length > 1 ? ` · ${styleIds.length} styles` : ""}</div>
                                 </div>
                                 <div className="mt-auto">
                                   {alreadyApplied ? (
@@ -4944,7 +4980,7 @@ This cannot be undone.`
                                       onClick={() => handleApplySignatureDesign(design)}
                                       className="w-full rounded-lg bg-blue-600 px-2 py-1.5 text-[10px] font-semibold text-white hover:bg-blue-700 transition disabled:opacity-60"
                                     >
-                                      {busy ? "Downloading…" : "Apply"}
+                                      {busy ? "Downloading…" : newStyles ? `Add ${newStyles} new ${newStyles === 1 ? "style" : "styles"}` : "Apply"}
                                     </button>
                                   )}
                                 </div>

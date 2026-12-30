@@ -30,6 +30,16 @@ const COLLECTIONS = [
   { id: "edition", label: "Edition", dir: "Edition/Blank", csv: "Edition/Placement.csv" },
   { id: "atelier", label: "Atelier", dir: "Atelier", csv: "Atelier/Placement.csv", themed: true },
 ];
+// Extra styles of one design: same layout and openings, another look. Each
+// becomes an extra frame attached to that design's template, so one Apply
+// brings every style and guests can pick between them.
+//   <dir>/<layout>-<count>-<suffix>.png  (same Placement.csv positions)
+const VARIANTS = {
+  "atelier/Studio-Photuna": [
+    { id: "reverse", label: "Reverse", dir: "Atelier-Reverse/Studio-Photuna", suffix: "Reverse", csv: "Atelier-Reverse/Placement.csv" },
+    { id: "opal", label: "Opal", dir: "Gradient/Opal", suffix: "Gradient", csv: "Gradient/Placement.csv" },
+  ],
+};
 const THEME_NAMES = { Christmas: "Christmas", Halloween: "Halloween", Valentine: "Valentine's Day", "Studio-Photuna": "Studio Photuna" };
 
 function readPlacement(file) {
@@ -71,7 +81,7 @@ function collect(srcRoot) {
   for (const c of COLLECTIONS) {
     const placement = readPlacement(path.join(srcRoot, c.csv));
     const groups = c.themed
-      ? fs.readdirSync(path.join(srcRoot, c.dir)).filter((n) => fs.statSync(path.join(srcRoot, c.dir, n)).isDirectory()).map((t) => [t, path.join(c.dir, t)])
+      ? fs.readdirSync(path.join(srcRoot, c.dir)).filter((n) => fs.statSync(path.join(srcRoot, c.dir, n)).isDirectory()).map((t) => [t, `${c.dir}/${t}`])
       : [[null, c.dir]];
     for (const [theme, rel] of groups) {
       for (const fileName of fs.readdirSync(path.join(srcRoot, rel)).filter((n) => /\.png$/i.test(n))) {
@@ -82,6 +92,7 @@ function collect(srcRoot) {
         if (!SIZES[layout] || !rows || rows.length !== count) throw new Error(`${rel}/${fileName}: no placement for ${layout}-${count}`);
         const sourceFile = `${rel}/${fileName}`;
         const { W, H } = checkPixels(path.join(srcRoot, sourceFile), layout, rows);
+        const variantDefs = (theme && VARIANTS[`${c.id}/${theme}`]) || [];
         const name = theme ? (THEME_NAMES[theme] || theme.replace(/-/g, " ")) : parts.slice(2).join(" ");
         const key = theme ? `${c.id}-${slug(theme)}-${layout}-${count}` : `${c.id}-${slug(name)}`;
         designs.push({
@@ -92,6 +103,17 @@ function collect(srcRoot) {
           layout,
           storagePath: `${VERSION}/${key}.png`,
           sourceFile,
+          // Every frame of the design; the first is the original and becomes
+          // the template's active frame.
+          frames: [{ key, name: THEME_NAMES[theme] || name, label: "Original", storagePath: `${VERSION}/${key}.png`, sourceFile }].concat(
+            variantDefs.map((v) => {
+              const vFile = `${v.dir}/${layout}-${count}-${v.suffix}.png`;
+              const vRows = readPlacement(path.join(srcRoot, v.csv))[`${layout}-${count}`];
+              if (JSON.stringify(vRows) !== JSON.stringify(rows)) throw new Error(`${vFile}: placement differs from ${sourceFile}`);
+              checkPixels(path.join(srcRoot, vFile), layout, rows);
+              return { key: `${key}-${v.id}`, name: `${name} ${v.label}`, label: v.label, storagePath: `${VERSION}/${key}-${v.id}.png`, sourceFile: vFile };
+            })
+          ),
           slots: rows.map((r) => ({
             id: `sig-${key}-slot-${r.slot}`,
             slotNumber: r.slot,
@@ -123,18 +145,21 @@ function collect(srcRoot) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sig-"));
   fs.rmSync(DEMO_DIR, { recursive: true, force: true });
   fs.mkdirSync(DEMO_DIR, { recursive: true });
-  const jobs = designs.map((d) => ({
-    src: path.join(srcRoot, d.sourceFile),
-    thumb: path.join(tmp, `${d.key}.jpg`),
-    demo: path.join(DEMO_DIR, `${d.key}.png`),
-  }));
+  const jobs = designs.flatMap((d) => d.frames.map((fr) => ({
+    src: path.join(srcRoot, fr.sourceFile),
+    thumb: path.join(tmp, `${fr.key}.jpg`),
+    demo: path.join(DEMO_DIR, `${fr.key}.png`),
+  })));
   const jobFile = path.join(tmp, "jobs.json");
   fs.writeFileSync(jobFile, JSON.stringify(jobs));
   execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname, "signature-images.ps1"), "-JobFile", jobFile], { stdio: "inherit" });
 
+  const thumb = (key) => `data:image/jpeg;base64,${fs.readFileSync(path.join(tmp, `${key}.jpg`)).toString("base64")}`;
   const out = designs.map(({ _order, ...d }) => ({
     ...d,
-    thumbnailDataUrl: `data:image/jpeg;base64,${fs.readFileSync(path.join(tmp, `${d.key}.jpg`)).toString("base64")}`,
+    // Extra styles carry their own preview so the card can show them.
+    frames: d.frames.map((fr, i) => (i === 0 ? fr : { ...fr, thumbnailDataUrl: thumb(fr.key) })),
+    thumbnailDataUrl: thumb(d.key),
   }));
   fs.rmSync(tmp, { recursive: true, force: true });
 

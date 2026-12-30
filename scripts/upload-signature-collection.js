@@ -51,13 +51,15 @@ function readAnonKey() {
 
 async function upload(admin, srcDir) {
   const designs = readDesigns();
-  for (const d of designs) {
-    const body = fs.readFileSync(path.join(srcDir, d.sourceFile));
-    const { error } = await admin.storage.from(BUCKET).upload(d.storagePath, body, { contentType: "image/png", upsert: true });
-    if (error) throw new Error(`upload ${d.storagePath}: ${error.message}`);
-    console.log(`  uploaded ${d.storagePath} (${Math.round(body.length / 1024)} KB)`);
+  // Every style of every design (the first frame is the design's own file).
+  const files = designs.flatMap((d) => (Array.isArray(d.frames) && d.frames.length ? d.frames : [d]));
+  for (const fr of files) {
+    const body = fs.readFileSync(path.join(srcDir, fr.sourceFile));
+    const { error } = await admin.storage.from(BUCKET).upload(fr.storagePath, body, { contentType: "image/png", upsert: true });
+    if (error) throw new Error(`upload ${fr.storagePath}: ${error.message}`);
+    console.log(`  uploaded ${fr.storagePath} (${Math.round(body.length / 1024)} KB)`);
   }
-  console.log(`Uploaded ${designs.length} designs.`);
+  console.log(`Uploaded ${files.length} frames for ${designs.length} designs.`);
 }
 
 async function makeUser(admin, anonKey, label, license) {

@@ -11,6 +11,7 @@ import { queueGuestRecord } from "../services/guestOutbox";
 import EmailShareSheet from "../components/booth/EmailShareSheet";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, withAlpha, TYPE, logoOnEveryScreen } from "../components/booth/boothUi";
 import { emitBoothEvent } from "../services/boothWebhooks";
+import { checkPaperLowAfterPrint } from "../services/printsLeft";
 import {
   readGuestExperience,
   safeJobId,
@@ -580,6 +581,8 @@ export default function PrintPreviewScreen({
         setPrintError(res?.error ?? "Print job failed. Please check your printer and try again.");
         return;
       }
+      // Paper low? Fire the webhook once per roll (never blocks the guest).
+      checkPaperLowAfterPrint(String(target.name)).catch(() => {});
 
       printedRef.current = true;
     } catch (err) {

@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../services/supabase";
 import { useAuth } from "../../context/AuthContext";
+import { getOperatorActions } from "../../services/operatorActions";
 
 const HOLD_MS = 3000;
 const MAX_TRIES = 5;
@@ -39,6 +40,10 @@ export default function OperatorExit({ onExit }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [lockedUntil, setLockedUntil] = useState(0);
+  // After the password check: "choose" lists operator actions (e.g. mark a
+  // jammed acceptor payment as paid) next to "Leave the booth".
+  const [step, setStep] = useState("verify");
+  const [choices, setChoices] = useState([]);
   const triesRef = useRef(0);
   const holdTimer = useRef(null);
   const inputRef = useRef(null);
@@ -47,6 +52,7 @@ export default function OperatorExit({ onExit }) {
     setMode(hasPassword(user) && navigator.onLine !== false ? "password" : "email");
     setValue("");
     setError("");
+    setStep("verify");
     setOpen(true);
   }, [user]);
 
@@ -83,6 +89,25 @@ export default function OperatorExit({ onExit }) {
     setHolding(false);
   };
 
+  // Password (or email) accepted: offer the actions that apply right now, or
+  // leave straight away when there are none.
+  const verified = () => {
+    triesRef.current = 0;
+    const list = getOperatorActions();
+    if (list.length) {
+      setChoices(list);
+      setStep("choose");
+      return;
+    }
+    leave();
+  };
+
+  const runAction = async (action) => {
+    setOpen(false);
+    setStep("verify");
+    try { await action.run(); } catch (err) { console.warn("[operator] action failed:", err?.message); }
+  };
+
   const leave = () => {
     // A preloaded camera stream would otherwise keep the camera on.
     try {
@@ -116,8 +141,7 @@ export default function OperatorExit({ onExit }) {
 
     if (mode === "email") {
       if (email && value.trim().toLowerCase() === email.toLowerCase()) {
-        triesRef.current = 0;
-        leave();
+        verified();
       } else {
         fail("That is not this account's email address.");
       }
@@ -138,8 +162,7 @@ export default function OperatorExit({ onExit }) {
         }
         return;
       }
-      triesRef.current = 0;
-      leave();
+      verified();
     } catch (err) {
       if (isNetworkError(err)) {
         setMode("email");
@@ -185,15 +208,52 @@ export default function OperatorExit({ onExit }) {
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
+          {step === "choose" ? (
+            <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+              <h2 id="operator-exit-title" className="text-lg font-semibold">Operator options</h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Choose what to do. Guests never see these.</p>
+              <div className="mt-4 space-y-2">
+                {choices.map((action) => {
+                  const description = typeof action.description === "function" ? action.description() : action.description;
+                  return (
+                    <button
+                      key={action.id}
+                      type="button"
+                      onClick={() => runAction(action)}
+                      className="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      <span className="block text-sm font-semibold">{action.label}</span>
+                      {description && <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">{description}</span>}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={leave}
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  <span className="block text-sm font-semibold">Leave the booth</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">Stop the booth and open the dashboard.</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setOpen(false); setStep("verify"); }}
+                className="mt-4 h-11 w-full rounded-lg border border-slate-300 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
           <form
             onSubmit={submit}
             className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
           >
-            <h2 id="operator-exit-title" className="text-lg font-semibold">Leave the booth</h2>
+            <h2 id="operator-exit-title" className="text-lg font-semibold">Operator</h2>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
               {mode === "password"
-                ? "Enter your account password to stop the booth and open the dashboard."
-                : "Type this account's email address to stop the booth and open the dashboard."}
+                ? "Enter your account password to continue."
+                : "Type this account's email address to continue."}
             </p>
 
             <label className="mt-4 block text-sm font-medium" htmlFor="operator-exit-input">
@@ -225,11 +285,12 @@ export default function OperatorExit({ onExit }) {
                 disabled={busy || !value}
                 className="h-11 flex-1 rounded-lg bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                {busy ? "Checking…" : "Open dashboard"}
+                {busy ? "Checking…" : "Continue"}
               </button>
             </div>
 
           </form>
+          )}
         </div>
       )}
     </>

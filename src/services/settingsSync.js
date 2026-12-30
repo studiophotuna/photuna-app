@@ -233,14 +233,18 @@ function subscribe(userId) {
     try { channel.unsubscribe(); } catch {}
     channel = null;
   }
-  channel = supabase.channel(`booth-settings:${userId}`, { config: { broadcast: { self: true } } });
-  channel
-    .on('broadcast', { event: 'settings-changed' }, ({ payload }) => {
-      if (payload?.deviceId === deviceId) return;
-      clearTimeout(pendingTimer);
-      pendingTimer = setTimeout(() => runSync('remote change'), REMOTE_SIGNAL_DELAY_MS);
-    })
-    .subscribe();
+  // Private (migration 041): only this account may join or signal on it.
+  const ch = supabase.channel(`booth-settings:${userId}`, { config: { private: true, broadcast: { self: true } } });
+  channel = ch;
+  ch.on('broadcast', { event: 'settings-changed' }, ({ payload }) => {
+    if (payload?.deviceId === deviceId) return;
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(() => runSync('remote change'), REMOTE_SIGNAL_DELAY_MS);
+  });
+  Promise.resolve()
+    .then(() => supabase.realtime.setAuth())
+    .catch(() => {})
+    .then(() => { if (channel === ch) ch.subscribe(); });
 }
 
 export function initSettingsSync(userId) {

@@ -11,6 +11,7 @@ import { useLicense } from "./context/LicenseContext";
 import * as licensingApi from "./services/licensingApi";
 import { registerBooth, unregisterBooth } from './services/boothRegistry';
 import { sendRemoteAck, subscribeToRemoteCommands } from './services/remoteControl';
+import { getOperatorActions } from './services/operatorActions';
 import { supabase } from './services/supabase';
 
 const native = () => window.electron || window.api || null;
@@ -516,6 +517,28 @@ export default function App() {
       case 'ping':
         await sendRemoteAck(boothIdRef.current, action, { ok: true });
         break;
+
+      // Remote booths → "Mark as paid" for a stuck acceptor payment, for
+      // booths with no operator onsite. Only runs when the booth is actually
+      // waiting on an acceptor payment; the channel is private to the owner
+      // (migration 041).
+      case 'mark-paid': {
+        const wanted = payload.scope === 'extra_copies' ? 'extra-copies-mark-paid' : 'payment-mark-paid';
+        const actions = getOperatorActions();
+        const actionToRun = actions.find((a) => a.id === wanted)
+          || actions.find((a) => a.id === 'payment-mark-paid' || a.id === 'extra-copies-mark-paid');
+        if (!actionToRun) {
+          await sendRemoteAck(boothIdRef.current, action, { ok: false, error: 'No payment is waiting on this booth' });
+          break;
+        }
+        try {
+          await actionToRun.run({ confirmedBy: 'remote' });
+          await sendRemoteAck(boothIdRef.current, action, { ok: true, marked: actionToRun.id });
+        } catch (err) {
+          await sendRemoteAck(boothIdRef.current, action, { ok: false, error: err?.message || 'Could not mark as paid' });
+        }
+        break;
+      }
 
       default:
         console.warn('Unknown remote command:', action);

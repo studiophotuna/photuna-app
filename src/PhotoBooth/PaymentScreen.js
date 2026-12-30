@@ -11,6 +11,8 @@ import { gatewaySupportsCurrency } from "../lib/gatewayCurrencies";
 import OperatorPinPad from "../components/booth/OperatorPinPad";
 import { getOperatorPinHash } from "../utils/operatorPin";
 import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit } from "../services/cashAcceptor";
+import { registerOperatorAction } from "../services/operatorActions";
+import { reportStuckPayment, clearPaymentAlert, STUCK_PAYMENT_MS } from "../services/paymentAlerts";
 
 /* ------------------------------- Helpers ------------------------------- */
 function getBridge() {
@@ -237,8 +239,6 @@ export default function PaymentScreen({
   // Confirming cash is an operator action, so it sits behind the operator PIN.
   const operatorPinHash = getOperatorPinHash(business);
   const [pinPadOpen, setPinPadOpen] = useState(false);
-  // What the cash step was asked to record once the PIN is right (the override marks it as the operator's).
-  const pinArgsRef = useRef(undefined);
   const noProviders = !providers.gateway && !providers.cash;
   // A gateway is chosen but can't take this event's currency, and there's no
   // cash to fall back on. That's a setup fault: the guest must not get the
@@ -558,6 +558,37 @@ export default function PaymentScreen({
     onSuccess?.(paymentRecord);
     setTimeout(() => onNext(), 600);
   };
+
+  // Acceptor jam: the operator (after the operator password) can mark the
+  // payment as paid. Guests never see a button for it.
+  const cashCreditRef = useRef(cashCredit);
+  cashCreditRef.current = cashCredit;
+  useEffect(() => {
+    if (!acceptorActive || paymentConfirmed) return undefined;
+    return registerOperatorAction({
+      id: "payment-mark-paid",
+      label: "Mark this payment as paid",
+      description: () => `For an acceptor jam. Inserted so far: ${fmt(cashCreditRef.current)} of ${fmt(total)}.`,
+      // extra: { confirmedBy: "remote" } when sent from Remote booths.
+      run: (extra = {}) => handleCashProceed({ confirmedBy: "operator", reason: "acceptor_jam", ...extra }),
+    });
+  }, [acceptorActive, paymentConfirmed, total]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Stuck payment: part-paid and no new money for 2 minutes. Remote booths
+  // shows it (with "Mark as paid"), a webhook fires, and the guest is told how
+  // to get help. Cleared when the payment finishes or this screen closes.
+  const [paymentStuck, setPaymentStuck] = useState(false);
+  useEffect(() => {
+    if (!acceptorActive || processing || cashCredit <= 0 || cashCredit >= total) return undefined;
+    const t = setTimeout(() => {
+      setPaymentStuck(true);
+      reportStuckPayment({ scope: "session", amountDue: total, inserted: cashCredit, currency });
+    }, STUCK_PAYMENT_MS);
+    return () => clearTimeout(t);
+  }, [acceptorActive, processing, cashCredit, total, currency]);
+  useEffect(() => () => clearPaymentAlert(), []);
+  useEffect(() => { if (processing) { setPaymentStuck(false); clearPaymentAlert(); } }, [processing]);
+  const supportContact = evApp.contactEmail ?? appearance?.contactEmail ?? gApp.contactEmail ?? "";
 
   const handleCashProceed = async (extra = {}) => {
     setProcessing(true);
@@ -918,7 +949,9 @@ export default function PaymentScreen({
           )}
 
           {/* ── Cash, confirmed by the attendant ── */}
-          {activePayment === "cash" && cashMode === "manual" && (
+          {/* Manual cash. Also used when the event says Hardware but this booth
+              has no acceptor set up, so a guest is never left with no way to pay. */}
+          {activePayment === "cash" && (cashMode === "manual" || !acceptorActive) && (
             <div className="flex flex-col items-center text-center">
               <p className="max-w-[460px]" style={{ ...TYPE.body, fontFamily: generalFont, color: theme.text }}>
                 {isTagalog
@@ -932,7 +965,7 @@ export default function PaymentScreen({
               <BoothButton
                 theme={theme}
                 size="lg"
-                onClick={() => { pinArgsRef.current = undefined; setPinPadOpen(true); }}
+                onClick={() => setPinPadOpen(true)}
                 loading={processing}
                 style={{ marginTop: "clamp(18px, 2.6vh, 28px)", width: "100%", maxWidth: 420 }}
               >
@@ -942,7 +975,9 @@ export default function PaymentScreen({
           )}
 
           {/* ── Cash acceptor ── */}
-          {activePayment === "cash" && cashMode === "hardware" && (
+          {/* Bill/coin acceptor: the machine is the only way to pay, so there is
+              no operator button here. */}
+          {activePayment === "cash" && cashMode === "hardware" && acceptorActive && (
             <div className="flex flex-col items-center text-center">
               <div className="relative flex h-20 w-20 items-center justify-center">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-30" style={{ backgroundColor: theme.accent }} />
@@ -982,6 +1017,19 @@ export default function PaymentScreen({
                   <p className="mt-1 text-xs" style={{ color: theme.muted, fontFamily: generalFont }}>
                     {isTagalog ? "Walang sukli ang machine." : "The machine does not give change."}
                   </p>
+                  {paymentStuck && (
+                    <div role="alert" className="mt-4 rounded-xl px-4 py-3 text-left" style={{ border: `1px solid ${theme.line}`, fontFamily: generalFont }}>
+                      <p style={{ ...TYPE.body, color: theme.text, fontWeight: 600 }}>
+                        {isTagalog ? "May problema ba sa machine?" : "Trouble with the machine?"}
+                      </p>
+                      <p className="mt-1 text-sm" style={{ color: theme.muted }}>
+                        {isTagalog
+                          ? `Nasa machine na ang ${fmt(cashCredit)} mo at naabisuhan na ang may-ari ng booth.`
+                          : `Your ${fmt(cashCredit)} is recorded and the booth owner has been told.`}
+                        {supportContact ? (isTagalog ? ` Maaari ring mag-email sa ${supportContact}.` : ` You can also email ${supportContact}.`) : ""}
+                      </p>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p role="status" className="mt-2 text-sm font-medium" style={{ color: theme.muted, fontFamily: generalFont }}>
@@ -989,16 +1037,6 @@ export default function PaymentScreen({
                 </p>
               )}
 
-              {/* Operator override — use if hardware glitches */}
-              <button
-                type="button"
-                onClick={() => { pinArgsRef.current = { confirmedBy: "operator" }; setPinPadOpen(true); }}
-                disabled={processing}
-                className="mt-8 text-xs underline opacity-50 disabled:opacity-30"
-                style={{ color: theme.muted, fontFamily: generalFont }}
-              >
-                {isTagalog ? "Override (operator)" : "Override (operator only)"}
-              </button>
             </div>
           )}
             </>
@@ -1100,7 +1138,7 @@ export default function PaymentScreen({
         onCancel={() => setPinPadOpen(false)}
         onVerified={() => {
           setPinPadOpen(false);
-          handleCashProceed(pinArgsRef.current);
+          handleCashProceed();
         }}
       />
     </motion.div>

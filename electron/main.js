@@ -42,6 +42,8 @@ const APP_VERSION = app.getVersion();
 const APP_AUTHOR = "Photuna LLC";
 const APP_WEBSITE = "https://www.studiophotuna.com";
 let mainWindow = null;
+// Set once the IPC handlers are registered; print-photo tells it about prints.
+let printerMediaApi = null;
 // Consumed once per process lifetime so kiosk auto-resume only fires on a
 // genuine app restart (reboot/relaunch), not on an operator's Ctrl+R reload
 // of the renderer — the main process, and this flag, survive a Ctrl+R.
@@ -1757,6 +1759,8 @@ ipcMain.handle("print-photo", async (event, {
 }) => {
   try {
     if (!printer) throw new Error("No printer name");
+    // No DNP status calls while this print runs (they can block the printer).
+    try { printerMediaApi?.notePrinting(); } catch {}
     if (!imageData || typeof imageData !== "string" || !imageData.startsWith("data:image")) {
       throw new Error("Invalid image");
     }
@@ -1846,6 +1850,9 @@ ipcMain.handle("print-photo", async (event, {
     win.webContents.send('print-progress', 1);
 
     console.log("Native helper result:", nativeResult);
+    // Count the print for "prints left", and keep DNP status calls away from
+    // the printer while it finishes.
+    try { printerMediaApi?.notePrinted(resolvedPrinter, copies); } catch {}
 
     return {
       ok: true,
@@ -1856,6 +1863,8 @@ ipcMain.handle("print-photo", async (event, {
     };
   } catch (err) {
     console.error("print-photo failed:", err);
+    // Nothing printed: end the busy window (no count taken).
+    try { printerMediaApi?.notePrinted(null); } catch {}
     return {
       ok: false,
       error: err.message || String(err),
@@ -5137,6 +5146,19 @@ app.whenReady().then(async () => {
 
   // ===== Printers: status + test (React calls window.electron.invoke) =====
   const { dialog } = require("electron");
+
+  // Prints left on DNP/HiTi printers (Booth setup → Printing, dashboard).
+  printerMediaApi = require("./printerMedia")({
+    safeHandle,
+    store,
+    app,
+    dialog,
+    BrowserWindow,
+    getPrinters: async (sender) => {
+      const win = BrowserWindow.fromWebContents(sender) || BrowserWindow.getAllWindows()[0];
+      return win ? win.webContents.getPrintersAsync() : [];
+    },
+  });
 
   // main.js — enhance printer:status
   safeHandle("printer:status", async (event, printerName) => {

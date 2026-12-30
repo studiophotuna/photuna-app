@@ -26,6 +26,9 @@ import { useAuth } from "../context/AuthContext";
 import * as licensingApi from "../services/licensingApi";
 import { getDeviceIdentity, deviceTypeLabel, deviceDisplayName, takesSeat, isNativeApp } from "../platform/deviceIdentity";
 import { openCameraStream } from "../utils/camera";
+import WebhooksSettings from "../components/settings/WebhooksSettings";
+import CashAcceptorSettings from "../components/settings/CashAcceptorSettings";
+import { isPulseAcceptorReady, getCashAcceptorConfig } from "../services/cashAcceptor";
 import { buildReceiptHtml, loadLogoDataUrl, formatReceiptMoney, formatReceiptDate } from "../lib/receiptDocument";
 import SubscriptionSummary from "../components/subscription/SubscriptionSummary";
 import TemplateEditor from "../components/TemplateEditor";
@@ -1486,6 +1489,7 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
       model: "perSession", // "perSession" | "perPhoto"
       pricePerSession: 0,
       additionalPrintPrice: 0,
+      extraCopiesEnabled: true, // guests may add paid extra copies on the frames screen
       currency: "PHP",
       taxEnabled: false,
       taxRate: 0,
@@ -1972,12 +1976,25 @@ This cannot be undone.`
   const [paymentProviders, setPaymentProviders] = useState({ ...DEFAULT_BUSINESS.payment.providers });
   const [cashMode, setCashMode] = useState("manual"); // "manual" | "hardware"
   const [cashHardwareDetected, setCashHardwareDetected] = useState(false);
+  // A pulse coin/bill acceptor set up on this booth (Booth setup → Integrations).
+  // Only that driver counts money today; serial-port detection alone can't.
+  const [pulseAcceptorReady, setPulseAcceptorReady] = useState(() => isPulseAcceptorReady());
+  const [pulseAcceptorValue, setPulseAcceptorValue] = useState(() => getCashAcceptorConfig().valuePerPulse);
+  useEffect(() => {
+    const refresh = () => {
+      setPulseAcceptorReady(isPulseAcceptorReady());
+      setPulseAcceptorValue(getCashAcceptorConfig().valuePerPulse);
+    };
+    window.addEventListener("photuna:cash-acceptor-changed", refresh);
+    return () => window.removeEventListener("photuna:cash-acceptor-changed", refresh);
+  }, []);
   const [cashHardwareDetecting, setCashHardwareDetecting] = useState(false);
   const [cashHardwareDevices, setCashHardwareDevices] = useState([]);
   const [gcashStaticQrDataUrl, setGcashStaticQrDataUrl] = useState("");
   const [pricingModel, setPricingModel] = useState(DEFAULT_BUSINESS.pricing.model);
   const [pricePerSession, setPricePerSession] = useState(DEFAULT_BUSINESS.pricing.pricePerSession);
   const [additionalPrintPrice, setAdditionalPrintPrice] = useState(DEFAULT_BUSINESS.pricing.additionalPrintPrice);
+  const [extraCopiesEnabled, setExtraCopiesEnabled] = useState(DEFAULT_BUSINESS.pricing.extraCopiesEnabled);
   const [currency, setCurrency] = useState(DEFAULT_BUSINESS.pricing.currency);
   const [taxEnabled, setTaxEnabled] = useState(DEFAULT_BUSINESS.pricing.taxEnabled);
   const [taxRate, setTaxRate] = useState(DEFAULT_BUSINESS.pricing.taxRate);
@@ -3094,6 +3111,7 @@ This cannot be undone.`
             model: pricingModel,
             pricePerSession,
             additionalPrintPrice,
+            extraCopiesEnabled,
             currency,
             taxEnabled,
             taxRate,
@@ -3351,6 +3369,7 @@ This cannot be undone.`
           model: pricingModel,
           pricePerSession,
           additionalPrintPrice,
+          extraCopiesEnabled,
           currency,
           taxEnabled,
           taxRate,
@@ -3531,6 +3550,7 @@ This cannot be undone.`
       setPricingModel(s.business?.pricing?.model ?? DEFAULT_BUSINESS.pricing.model);
       setPricePerSession(s.business?.pricing?.pricePerSession ?? DEFAULT_BUSINESS.pricing.pricePerSession);
       setAdditionalPrintPrice(s.business?.pricing?.additionalPrintPrice ?? DEFAULT_BUSINESS.pricing.additionalPrintPrice);
+      setExtraCopiesEnabled(s.business?.pricing?.extraCopiesEnabled ?? DEFAULT_BUSINESS.pricing.extraCopiesEnabled);
       setCurrency(s.business?.pricing?.currency ?? DEFAULT_BUSINESS.pricing.currency);
       setTaxEnabled(s.business?.pricing?.taxEnabled ?? DEFAULT_BUSINESS.pricing.taxEnabled);
       setTaxRate(s.business?.pricing?.taxRate ?? DEFAULT_BUSINESS.pricing.taxRate);
@@ -3683,6 +3703,7 @@ This cannot be undone.`
         model: pricingModel,
         pricePerSession,
         additionalPrintPrice,
+        extraCopiesEnabled,
         currency,
         taxEnabled,
         taxRate,
@@ -3702,7 +3723,7 @@ This cannot be undone.`
   // Payment gateway availability
   const anyProviderConfigured = paymongoConfigured || stripeConfigured || xenditConfigured || paypalConfigured;
   // The open event's gateway and currency, as currently edited.
-  const sessionPaymentProblem = paymentSetupProblem({ appMode, paymentEnabled, gateway: activeProvider, currency });
+  const sessionPaymentProblem = paymentSetupProblem({ appMode, paymentEnabled, gateway: activeProvider, currency, cash: !!paymentProviders?.cash });
   // While a gateway is chosen, the currency picker offers only what it can take.
   const currencyLockedTo = appMode === "business" && paymentEnabled && activeProvider ? activeProvider : null;
 
@@ -3884,6 +3905,7 @@ This cannot be undone.`
         setPricingModel(pricing.model ?? DEFAULT_BUSINESS.pricing.model);
         setPricePerSession(pricing.pricePerSession ?? DEFAULT_BUSINESS.pricing.pricePerSession);
         setAdditionalPrintPrice(pricing.additionalPrintPrice ?? DEFAULT_BUSINESS.pricing.additionalPrintPrice);
+        setExtraCopiesEnabled(pricing.extraCopiesEnabled ?? DEFAULT_BUSINESS.pricing.extraCopiesEnabled);
         setCurrency(pricing.currency ?? DEFAULT_BUSINESS.pricing.currency);
         setTaxEnabled(pricing.taxEnabled ?? DEFAULT_BUSINESS.pricing.taxEnabled);
         setTaxRate(pricing.taxRate ?? DEFAULT_BUSINESS.pricing.taxRate);
@@ -7597,7 +7619,10 @@ This cannot be undone.`
           paypalProviders: typeof business?.payment?.paypalProviders === 'object' && business.payment.paypalProviders !== null
             ? { ...DEFAULT_PAYPAL_PROVIDERS, ...business.payment.paypalProviders }
             : { ...DEFAULT_PAYPAL_PROVIDERS },
-          cashMode: ['manual', 'auto'].includes(business?.payment?.cashMode) ? business.payment.cashMode : 'manual',
+          // "hardware" is what the Cash mode control saves. This list used to say
+          // 'auto', so Hardware was silently saved as Manual. An old 'auto'
+          // still means Hardware.
+          cashMode: business?.payment?.cashMode === 'hardware' || business?.payment?.cashMode === 'auto' ? 'hardware' : 'manual',
           gcashStaticQrDataUrl: typeof business?.payment?.gcashStaticQrDataUrl === 'string' ? business.payment.gcashStaticQrDataUrl : null,
         },
         pricing: {
@@ -7615,6 +7640,7 @@ This cannot be undone.`
             999999,
             0
           ),
+          extraCopiesEnabled: business?.pricing?.extraCopiesEnabled !== false,
           currency: ["PHP","USD","EUR","GBP","CHF","SEK","NOK","DKK","PLN","CZK","HUF","RON","BGN","TRY","SGD","MYR","THB","IDR","JPY","KRW","INR","HKD","TWD","CNY","AUD","CAD","NZD"].includes(business?.pricing?.currency)
             ? business.pricing.currency
             : "PHP",
@@ -8253,6 +8279,7 @@ This cannot be undone.`
             model: pricingModel,
             pricePerSession,
             additionalPrintPrice,
+            extraCopiesEnabled,
             currency,
             taxEnabled,
             taxRate,
@@ -8507,6 +8534,7 @@ This cannot be undone.`
           model: pricingModel,
           pricePerSession,
           additionalPrintPrice,
+          extraCopiesEnabled,
           currency,
           taxEnabled,
           taxRate,
@@ -8583,6 +8611,7 @@ This cannot be undone.`
     pricingModel,
     pricePerSession,
     additionalPrintPrice,
+    extraCopiesEnabled,
     currency,
     taxEnabled,
     taxRate,
@@ -8661,6 +8690,7 @@ This cannot be undone.`
     setPricingModel(pricing.model ?? DEFAULT_BUSINESS.pricing.model);
     setPricePerSession(pricing.pricePerSession ?? DEFAULT_BUSINESS.pricing.pricePerSession);
     setAdditionalPrintPrice(pricing.additionalPrintPrice ?? DEFAULT_BUSINESS.pricing.additionalPrintPrice);
+    setExtraCopiesEnabled(pricing.extraCopiesEnabled ?? DEFAULT_BUSINESS.pricing.extraCopiesEnabled);
     setCurrency(pricing.currency ?? DEFAULT_BUSINESS.pricing.currency);
     setTaxEnabled(pricing.taxEnabled ?? DEFAULT_BUSINESS.pricing.taxEnabled);
     setTaxRate(pricing.taxRate ?? DEFAULT_BUSINESS.pricing.taxRate);
@@ -8950,6 +8980,7 @@ This cannot be undone.`
     pricingModel,
     pricePerSession,
     additionalPrintPrice,
+    extraCopiesEnabled,
     currency,
     taxEnabled,
     taxRate,
@@ -9248,6 +9279,7 @@ This cannot be undone.`
               model: pricingModel,
               pricePerSession,
               additionalPrintPrice,
+              extraCopiesEnabled,
               currency,
               taxEnabled,
               taxRate,
@@ -10357,6 +10389,7 @@ This cannot be undone.`
                                 paymentEnabled: mergedEvent.settings?.business?.paymentEnabled,
                                 gateway: mergedEvent.settings?.business?.activeProvider,
                                 currency: mergedEvent.settings?.business?.pricing?.currency,
+                                cash: !!mergedEvent.settings?.business?.payment?.providers?.cash,
                               });
                               if (paymentProblem) {
                                 showToast?.(`Can't start the booth: ${paymentProblem.message}`);
@@ -10982,6 +11015,7 @@ This cannot be undone.`
                         { id: "camera", label: "Camera" },
                         { id: "printing", label: "Printing" },
                         { id: "storage", label: "Storage" },
+                        { id: "integrations", label: "Integrations" },
                         { id: "general", label: "General" },
                         { id: "logs", label: "Audit & Logs" },
                         { id: "system", label: "System" },
@@ -11868,6 +11902,13 @@ This cannot be undone.`
                         </div>
                       </div>
 
+                    )}
+
+                    {activeSettingsTab === "integrations" && (
+                      <>
+                        <WebhooksSettings ui={{ CardHeading, SettingRow, SettingToggle, SettingSegmented, cardClass }} />
+                        <CashAcceptorSettings ui={{ CardHeading, SettingRow, SettingToggle, cardClass }} currency={currency} />
+                      </>
                     )}
 
                     {activeSettingsTab === "general" && (
@@ -14377,7 +14418,7 @@ This cannot be undone.`
                             label="Session mode"
                             description={anyProviderConfigured
                               ? "Rental skips payment entirely; Business collects payment before the session."
-                              : "Business needs a payment provider — set one up in Account → Business."}
+                              : "Rental skips payment entirely; Business collects payment before the session. Without a QR gateway, Business takes cash (by hand or with a bill acceptor)."}
                           >
                             <div className="flex items-center gap-2">
                               {anyProviderConfigured && activeProviderIsTest && (
@@ -14393,8 +14434,6 @@ This cannot be undone.`
                                     value: "business",
                                     short: "Business",
                                     label: "Business",
-                                    disabled: !anyProviderConfigured,
-                                    disabledHint: "Set up a payment provider in Account → Business first",
                                   },
                                 ]}
                               />
@@ -14486,10 +14525,12 @@ This cannot be undone.`
                               </SettingRow>
                               {/* Active gateway info */}
                               {!activeProvider ? (
-                                <p className="mt-2 text-xs text-amber-600">
+                                <p className={`mt-2 text-xs ${paymentProviders?.cash ? "text-slate-500 dark:text-slate-400" : "text-amber-600"}`}>
                                   {anyProviderConfigured
-                                    ? "Provider connected but not selected as active — go to Account → Business and click your gateway card to activate it."
-                                    : "No payment provider selected. Configure one in Account → Business."}
+                                    ? "A QR gateway is connected but not active. To offer QR payment too, go to Account → Business and choose it."
+                                    : paymentProviders?.cash
+                                      ? "Cash only. To offer QR payment too, connect a gateway in Account → Business."
+                                      : "No QR gateway connected. Turn on Cash below to take cash, or connect a gateway in Account → Business."}
                                 </p>
                               ) : (
                                 <div className="mt-2 flex items-center gap-2">
@@ -14511,9 +14552,11 @@ This cannot be undone.`
                                 <div className="ml-1 border-l-2 border-slate-200 dark:border-slate-700 pl-3">
                                   <SettingRow
                                     label="Cash mode"
-                                    description={cashHardwareDetected
-                                      ? (cashHardwareDevices.length > 0 ? cashHardwareDevices.join(", ") : "Acceptor detected.")
-                                      : "No bill or coin acceptor detected — operator confirms manually."}
+                                    description={pulseAcceptorReady
+                                      ? `Pulse acceptor on this booth: ${currency} ${pulseAcceptorValue} per pulse. Hardware counts the money and continues by itself.`
+                                      : cashHardwareDetected
+                                        ? (cashHardwareDevices.length > 0 ? cashHardwareDevices.join(", ") : "Acceptor detected.")
+                                        : "Manual: the operator confirms cash. For a pulse coin or bill acceptor, set it up in Booth setup → Integrations."}
                                   >
                                     <div className="flex items-center gap-2">
                                       <SettingSegmented
@@ -14526,8 +14569,8 @@ This cannot be undone.`
                                             value: "hardware",
                                             short: "Hardware",
                                             label: "Hardware",
-                                            disabled: !cashHardwareDetected,
-                                            disabledHint: "No bill or coin acceptor detected",
+                                            disabled: !pulseAcceptorReady,
+                                            disabledHint: "Set up a pulse acceptor in Booth setup → Integrations first",
                                           },
                                         ]}
                                       />
@@ -14587,8 +14630,12 @@ This cannot be undone.`
                                 <SettingNumber id="price-session" prefix={currency} min={0} step="0.01" width="w-28" value={pricePerSession} onChange={(v) => setPricePerSession(Number(v))} />
                               </SettingRow>
 
-                              <SettingRow label="Additional print price" description="Charged per extra copy beyond the included print." htmlFor="price-print">
-                                <SettingNumber id="price-print" prefix={currency} min={0} step="0.01" width="w-28" value={additionalPrintPrice} onChange={(v) => setAdditionalPrintPrice(Number(v))} />
+                              <SettingRow label="Allow extra copies" description="Guests can add paid copies on the frames screen. Off: every guest gets one print.">
+                                <SettingToggle label="Allow extra copies" checked={extraCopiesEnabled} onChange={setExtraCopiesEnabled} />
+                              </SettingRow>
+
+                              <SettingRow label="Additional print price" description="Charged per extra copy beyond the included print." htmlFor="price-print" disabled={!extraCopiesEnabled}>
+                                <SettingNumber id="price-print" prefix={currency} min={0} step="0.01" width="w-28" value={additionalPrintPrice} disabled={!extraCopiesEnabled} onChange={(v) => setAdditionalPrintPrice(Number(v))} />
                               </SettingRow>
 
                               <SettingRow label="Apply tax" description="Adds tax on top of the prices above.">

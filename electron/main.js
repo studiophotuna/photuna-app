@@ -2917,8 +2917,28 @@ function createWindow() {
     if (input.type === "keyDown" && input.key === "F11") {
       event.preventDefault();
       win.setFullScreen(!win.isFullScreen());
+      return;
+    }
+    // No reloading the booth from the keyboard in the installed app: Ctrl+R,
+    // Ctrl+Shift+R and F5 (Electron's built-in menu shortcuts) wiped a running
+    // guest session. The operator leaves the booth with Esc or by holding the
+    // top-left corner instead. Development builds keep reload.
+    // Developer tools are blocked the same way (F12, Ctrl+Shift+I/J/C), so a
+    // guest with a keyboard can't open them on an event booth.
+    if (app.isPackaged && input.type === "keyDown") {
+      const key = String(input.key || "").toLowerCase();
+      const ctrl = input.control || input.meta;
+      const reload = key === "f5" || (ctrl && key === "r");
+      const devtools = key === "f12" || (ctrl && input.shift && (key === "i" || key === "j" || key === "c"));
+      if (reload || devtools) event.preventDefault();
     }
   });
+
+  // Belt and braces for the block above: if the tools open by any other route
+  // in the installed app, close them again.
+  if (app.isPackaged) {
+    win.webContents.on("devtools-opened", () => win.webContents.closeDevTools());
+  }
 
   mainWindow = win;
   win.on("closed", () => {
@@ -3786,6 +3806,44 @@ ipcMain.handle("cash:detectHardware", async () => {
   } catch (err) {
     // WMI unavailable or timed out — treat as not detected, not an error
     return { ok: true, detected: false, devices: [], error: err.message };
+  }
+});
+
+// ── Booth webhooks ──────────────────────────────────────────────────────────
+// The booth calls addresses the operator set in Booth setup → Integrations
+// (lights on a Raspberry Pi, Home Assistant, ...). Sent from here rather than
+// the page so plain http:// addresses on the local network work. Only http and
+// https; a few seconds at most; never throws back into the guest flow.
+ipcMain.handle("webhook:send", async (_e, { url, method = "GET", headers = {}, body, timeoutMs = 5000 } = {}) => {
+  let target;
+  try {
+    target = new URL(String(url || ""));
+  } catch {
+    return { ok: false, error: "Not a valid address" };
+  }
+  if (target.protocol !== "http:" && target.protocol !== "https:") {
+    return { ok: false, error: "Only http:// and https:// addresses are allowed" };
+  }
+  const verb = String(method).toUpperCase() === "POST" ? "POST" : "GET";
+  const safeHeaders = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    if (typeof k === "string" && /^[A-Za-z0-9-]{1,64}$/.test(k) && typeof v === "string" && v.length <= 2048) safeHeaders[k] = v;
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.min(Math.max(Number(timeoutMs) || 5000, 1000), 15000));
+  try {
+    const res = await fetch(target.toString(), {
+      method: verb,
+      headers: safeHeaders,
+      body: verb === "POST" && body !== undefined ? JSON.stringify(body) : undefined,
+      signal: ctrl.signal,
+      redirect: "follow",
+    });
+    return { ok: res.ok, status: res.status };
+  } catch (err) {
+    return { ok: false, error: err?.name === "AbortError" ? "No answer within 5 seconds" : (err?.cause?.code || err?.message || "Request failed") };
+  } finally {
+    clearTimeout(timer);
   }
 });
 

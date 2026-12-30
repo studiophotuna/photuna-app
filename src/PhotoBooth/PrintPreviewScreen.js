@@ -10,6 +10,7 @@ import { supabase } from "../services/supabase";
 import { queueGuestRecord } from "../services/guestOutbox";
 import EmailShareSheet from "../components/booth/EmailShareSheet";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, withAlpha, TYPE, logoOnEveryScreen } from "../components/booth/boothUi";
+import { emitBoothEvent } from "../services/boothWebhooks";
 import {
   readGuestExperience,
   safeJobId,
@@ -277,6 +278,7 @@ export default function PrintPreviewScreen({
 
         if (result?.qrUrl) {
           setResolvedQrUrl(result.qrUrl);
+          emitBoothEvent("gallery_uploaded", { url: result.qrUrl, type: "photo", file: `final-${sessionId || "session"}.png` });
         }
 
       } catch (err) {
@@ -551,6 +553,12 @@ export default function PrintPreviewScreen({
         eventId,
         sessionId: sessionId || "default",
         filename: `print_copy_${Date.now()}.png`,
+      });
+
+      emitBoothEvent("printing_started", {
+        copies: effectiveSettings?.printCopies ?? 1,
+        printer: String(target.name),
+        file: `print-${sessionId || "session"}.jpg`,
       });
 
       const res = await api.printPhoto?.({

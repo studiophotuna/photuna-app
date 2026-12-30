@@ -9,6 +9,7 @@ import { boothTheme, BoothChip, logoOnEveryScreen } from "../components/booth/bo
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported, pauseUsbLiveView } from "../services/usbLiveView";
 import { openCameraStream } from "../utils/camera";
+import { emitBoothEvent } from "../services/boothWebhooks";
 
 
 function normalizeTemplateGuide(templateSelection) {
@@ -378,6 +379,27 @@ export default function PhotoScreen({
   /* ------------------------------------------------------------------ */
   /* Countdown logic                                                    */
   /* ------------------------------------------------------------------ */
+  // Webhook: one "countdown started" per shot, when its countdown begins.
+  const countdownAnnouncedRef = useRef(-1);
+  useEffect(() => {
+    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    if (countdownAnnouncedRef.current === photosTaken) return;
+    countdownAnnouncedRef.current = photosTaken;
+    emitBoothEvent("countdown_started", { shot: photosTaken + 1, of: cfgShots, seconds: timer });
+  }, [previewReady, isCapturing, photosTaken, cfgShots]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Webhook: countdown progress, once per second (LumaBooth's "countdown").
+  const tickAnnouncedRef = useRef("");
+  useEffect(() => {
+    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    const total = Math.max(1, Number(cfgCountdown) || 1);
+    if (timer >= total) return;
+    const key = `${photosTaken}:${timer}`;
+    if (tickAnnouncedRef.current === key) return;
+    tickAnnouncedRef.current = key;
+    emitBoothEvent("countdown_tick", { shot: photosTaken + 1, of: cfgShots, percent: Math.round(((total - Math.max(0, timer)) / total) * 100) });
+  }, [timer, previewReady, isCapturing, photosTaken, cfgShots, cfgCountdown]);
+
   useEffect(() => {
     if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
 
@@ -582,6 +604,7 @@ export default function PhotoScreen({
   const capturePhoto = async () => {
     if (isCapturing) return;
     setIsCapturing(true);
+    emitBoothEvent("capture_started", { shot: (retakeIndices ? retakeIndices[photosTaken] : photosTaken) + 1, of: cfgShots });
 
     try {
       await triggerFlash();
@@ -632,6 +655,7 @@ export default function PhotoScreen({
         );
 
         onCapture(saved);
+        emitBoothEvent("photo_taken", { shot: slotIdx + 1, of: cfgShots });
 
         try {
           await window.api.previewSaveStill(session?.sessionId, slotIdx, saved.dataUrl, {

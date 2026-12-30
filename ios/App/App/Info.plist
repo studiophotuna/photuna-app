@@ -77,6 +77,11 @@
 	<true/>
 
 	<!-- Camera & photo library permissions -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Studio Photuna needs camera access to capture photos for your photo booth sessions.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
@@ -86,7 +91,7 @@
 
 	<!-- Local network permission for WiFi printer discovery (DNP / HiTi) -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Studio Photuna needs access to your local network to discover and connect to DNP and HiTi photo printers over WiFi.</string>
+	<string>Studio Photuna needs access to your local network to connect to DNP and HiTi photo printers over Wi-Fi, and to reach devices you set up in Booth setup › Integrations, such as booth lights.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_dnpds._tcp</string>

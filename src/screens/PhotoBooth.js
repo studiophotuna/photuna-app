@@ -29,6 +29,8 @@ import {
 } from "../utils/guestExperience";
 import { buildGuestFlow, nextInFlow, prevInFlow, sanitizeGuestFlow } from "../utils/guestFlow";
 import OperatorExit from "../components/booth/OperatorExit";
+import { emitBoothEvent, setWebhookContext } from "../services/boothWebhooks";
+import { startCashCredit } from "../services/cashAcceptor";
 
 /** Local defaults matching AdminDashboard */
 const DEFAULT_SCREEN_TIMERS = {
@@ -566,6 +568,69 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
     }
   };
 
+  // ---- Booth webhooks (Booth setup → Integrations) ----
+  // Each moment calls the addresses the operator chose, e.g. lights on a
+  // Raspberry Pi. Fire and forget: nothing here waits for an answer.
+  useEffect(() => {
+    setWebhookContext({ eventId: selectedEvent?.id ?? null, eventName: selectedEvent?.name ?? null });
+  }, [selectedEvent?.id, selectedEvent?.name]);
+  useEffect(() => {
+    setWebhookContext({ sessionId: session?.sessionId ?? null });
+  }, [session?.sessionId]);
+  const webhookScreenRef = useRef("WELCOME");
+  const webhookSessionLiveRef = useRef(false);
+  const webhookSessionDoneRef = useRef(false);
+  // Pulse coin/bill acceptor: count money from the moment the booth opens,
+  // so cash a guest inserts before the payment screen still counts.
+  useEffect(() => startCashCredit(), []);
+
+  useEffect(() => {
+    emitBoothEvent("booth_started");
+    return () => {
+      // Leaving the booth mid-session still ends that session, so lights that
+      // came on for it go off.
+      if (webhookSessionLiveRef.current) {
+        webhookSessionLiveRef.current = false;
+        emitBoothEvent("session_finished", { result: webhookSessionDoneRef.current ? "completed" : "cancelled" });
+      }
+      emitBoothEvent("booth_stopped");
+    };
+  }, []);
+  useEffect(() => {
+    const prev = webhookScreenRef.current;
+    webhookScreenRef.current = screen;
+    if (prev === screen) return;
+    // Leaving the welcome screen is when a guest's session starts, whatever
+    // the first step is (consent, template or payment).
+    if (prev === "WELCOME" && !webhookSessionLiveRef.current) {
+      webhookSessionLiveRef.current = true;
+      webhookSessionDoneRef.current = false;
+      emitBoothEvent("session_started");
+    }
+    // All photos taken: the print is being prepared.
+    if ((prev === "PHOTO" || prev === "PHOTO_RETAKE") && screen !== "PHOTO" && screen !== "PHOTO_RETAKE") {
+      emitBoothEvent("processing_started");
+    }
+    // The print and gallery QR screen. "Printing" itself is sent by that
+    // screen when the job actually goes to the printer, with copies and printer.
+    if (screen === "PRINT") {
+      webhookSessionDoneRef.current = true;
+      emitBoothEvent("sharing_screen");
+    }
+    if (screen === "THANK_YOU") webhookSessionDoneRef.current = true;
+    // Back on the welcome screen: finished, timed out or cancelled.
+    if (screen === "WELCOME" && webhookSessionLiveRef.current) {
+      webhookSessionLiveRef.current = false;
+      emitBoothEvent("session_finished", { result: webhookSessionDoneRef.current ? "completed" : "cancelled" });
+    }
+  }, [screen]);
+  const webhookWasIdleRef = useRef(false);
+  useEffect(() => {
+    if (idleDimmed) emitBoothEvent("booth_idle");
+    else if (webhookWasIdleRef.current) emitBoothEvent("booth_awake");
+    webhookWasIdleRef.current = idleDimmed;
+  }, [idleDimmed]);
+
   // Keyboard shortcut
   useEffect(() => {
     const listener = (e) => {
@@ -800,6 +865,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
 
             onNext={async () => {
               paidRef.current = true;
+              emitBoothEvent("payment_confirmed");
               // The preview session needs the template's layout, so it is only
               // created here when the template is already chosen.
               if (selectedTemplate) await ensurePreviewSession(selectedTemplate);

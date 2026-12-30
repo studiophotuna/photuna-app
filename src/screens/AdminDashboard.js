@@ -750,6 +750,7 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   const [libraryReloading, setLibraryReloading] = useState(false);
   const [galleryQrModal, setGalleryQrModal] = useState(null); // { ev, loading, sessions, error }
   const [sampleFormatFilter, setSampleFormatFilter] = useState("all");
+  const [signatureCollectionFilter, setSignatureCollectionFilter] = useState("all"); // Maison / Edition / Atelier
   const [signatureBusyKey, setSignatureBusyKey] = useState(null); // design key while its overlay downloads
   const [billingCycle, setBillingCycle] = useState("yearly"); // "monthly" | "yearly"
   // Legacy alias so shared UI references still compile
@@ -4858,10 +4859,10 @@ This cannot be undone.`
                             </div>
                             <p className="mt-1 text-xs text-gray-500">
                               {signatureAccess
-                                ? "20 finished designs, ready to print. Apply one and its frame and photo openings come together. Print a test sheet before an event to check paper margins and cutting."
+                                ? `${SIGNATURE_DESIGNS.length} finished designs, ready to print. Apply one and its frame and photo openings come together. Print a test sheet before an event to check paper margins and cutting.`
                                 : gating?.plan === "trial"
-                                  ? "20 finished designs, included with Pro. The free trial doesn't include them."
-                                  : "20 finished designs, included with Pro."}
+                                  ? `${SIGNATURE_DESIGNS.length} finished designs, included with Pro. The free trial doesn't include them.`
+                                  : `${SIGNATURE_DESIGNS.length} finished designs, included with Pro.`}
                             </p>
                           </div>
                           {!signatureAccess && (
@@ -4874,8 +4875,39 @@ This cannot be undone.`
                             </button>
                           )}
                         </div>
+                        {/* Collection filter; counts follow the print size filter above. */}
+                        {(() => {
+                          const bySize = SIGNATURE_DESIGNS.filter((d) => sampleFormatFilter === "all" || d.layout === sampleFormatFilter);
+                          const collections = [...new Set(SIGNATURE_DESIGNS.map((d) => d.collection))];
+                          return (
+                            <div className="mb-3 flex flex-wrap items-center gap-1" role="group" aria-label="Collection">
+                              {["all", ...collections].map((c) => {
+                                const count = c === "all" ? bySize.length : bySize.filter((d) => d.collection === c).length;
+                                const on = signatureCollectionFilter === c;
+                                return (
+                                  <button
+                                    key={c}
+                                    type="button"
+                                    aria-pressed={on}
+                                    onClick={() => setSignatureCollectionFilter(c)}
+                                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition ${
+                                      on ? "bg-slate-900 text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                                    }`}
+                                  >
+                                    {c === "all" ? "All collections" : c} <span className={on ? "text-white/60" : "text-gray-400"}>{count}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+                        {!SIGNATURE_DESIGNS.some((d) => (sampleFormatFilter === "all" || d.layout === sampleFormatFilter) && (signatureCollectionFilter === "all" || d.collection === signatureCollectionFilter)) && (
+                          <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-500">
+                            No {signatureCollectionFilter} designs in {sampleFormatFilter}. Pick another print size or collection.
+                          </p>
+                        )}
                         <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 snap-x snap-mandatory scroll-smooth">
-                          {SIGNATURE_DESIGNS.filter((d) => sampleFormatFilter === "all" || d.layout === sampleFormatFilter).map((design) => {
+                          {SIGNATURE_DESIGNS.filter((d) => (sampleFormatFilter === "all" || d.layout === sampleFormatFilter) && (signatureCollectionFilter === "all" || d.collection === signatureCollectionFilter)).map((design) => {
                             const tplId = signatureTemplateId(design);
                             const alreadyApplied = currentEvent?.appliedTemplates?.some((t) => t.id === tplId) ?? false;
                             const owned = frames.some((f) => f.id === signatureFrameId(design) && f.previews?.[design.layout]?.originalDataUrl);

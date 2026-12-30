@@ -10,7 +10,11 @@
 // It creates throwaway accounts for the checks and deletes them afterwards.
 //
 //   $env:SUPABASE_SECRET_KEY = "<sb_secret_ key>"
-//   node scripts/upload-signature-collection.js "C:\path\to\Studio-Photuna-Signature"
+//   node scripts/upload-signature-collection.js "C:\path\to\Photuna"
+//
+// The folder is the one scripts/generate-signature-collection.js read. Each
+// design's storagePath and sourceFile come from the generated data file, so
+// run the generator first.
 //
 // Add --check-only to skip the upload. The secret key is read from the
 // environment only and never printed or stored.
@@ -23,7 +27,14 @@ const { createClient } = require("@supabase/supabase-js");
 const SUPABASE_URL = "https://elthktbvojsmvhtxxqnz.supabase.co";
 const BUCKET = "signature-frames";
 const SECRET = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-const LAYOUTS = ["2x6", "4x6", "6x2", "6x4"];
+const DATA_FILE = path.join(__dirname, "..", "src", "data", "signatureCollection.generated.js");
+
+function readDesigns() {
+  const text = fs.readFileSync(DATA_FILE, "utf8");
+  const designs = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
+  if (!designs.length) throw new Error("No designs in the generated data file.");
+  return designs;
+}
 
 function readAnonKey() {
   for (const file of [".env", path.join("electron", "env.generated.js")]) {
@@ -39,20 +50,14 @@ function readAnonKey() {
 }
 
 async function upload(admin, srcDir) {
-  let count = 0;
-  for (const layout of LAYOUTS) {
-    const dir = path.join(srcDir, layout);
-    for (const name of fs.readdirSync(dir).filter((n) => /^\d+-.+\.png$/i.test(n)).sort()) {
-      const body = fs.readFileSync(path.join(dir, name));
-      const key = `v1/${layout}/${name}`;
-      const { error } = await admin.storage.from(BUCKET).upload(key, body, { contentType: "image/png", upsert: true });
-      if (error) throw new Error(`upload ${key}: ${error.message}`);
-      count += 1;
-      console.log(`  uploaded ${key} (${Math.round(body.length / 1024)} KB)`);
-    }
+  const designs = readDesigns();
+  for (const d of designs) {
+    const body = fs.readFileSync(path.join(srcDir, d.sourceFile));
+    const { error } = await admin.storage.from(BUCKET).upload(d.storagePath, body, { contentType: "image/png", upsert: true });
+    if (error) throw new Error(`upload ${d.storagePath}: ${error.message}`);
+    console.log(`  uploaded ${d.storagePath} (${Math.round(body.length / 1024)} KB)`);
   }
-  if (count !== 20) throw new Error(`expected 20 designs, uploaded ${count}`);
-  console.log(`Uploaded ${count} designs.`);
+  console.log(`Uploaded ${designs.length} designs.`);
 }
 
 async function makeUser(admin, anonKey, label, license) {
@@ -72,7 +77,7 @@ async function makeUser(admin, anonKey, label, license) {
 }
 
 async function canDownload(client) {
-  const { data, error } = await client.storage.from(BUCKET).download("v1/4x6/57-Merlot.png");
+  const { data, error } = await client.storage.from(BUCKET).download(readDesigns()[0].storagePath);
   return !error && data && data.size > 0;
 }
 
@@ -104,7 +109,7 @@ async function check(admin, anonKey) {
     console.log(`  ${anonGot ? "FAIL" : "PASS"}  ${"anon".padEnd(8)} ${anonGot ? "can download" : "refused"} (expected refused)`);
 
     const paidUpload = await users[0].client.storage.from(BUCKET)
-      .upload(`v1/4x6/zz-test-${Date.now()}.png`, Buffer.from("x"), { contentType: "image/png" });
+      .upload(`v2/zz-test-${Date.now()}.png`, Buffer.from("x"), { contentType: "image/png" });
     if (!paidUpload.error) {
       failed += 1;
       await admin.storage.from(BUCKET).remove([paidUpload.data.path]);
@@ -126,7 +131,7 @@ async function check(admin, anonKey) {
   const checkOnly = process.argv.includes("--check-only");
   if (!checkOnly) {
     const srcDir = process.argv.slice(2).find((a) => !a.startsWith("--"));
-    if (!srcDir) throw new Error("Pass the Studio-Photuna-Signature folder path.");
+    if (!srcDir) throw new Error("Pass the collection source folder path.");
     await upload(admin, srcDir);
   }
   console.log("Checking access…");

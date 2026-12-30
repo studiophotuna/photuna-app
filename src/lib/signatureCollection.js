@@ -1,7 +1,12 @@
 // src/lib/signatureCollection.js
 //
-// The Studio Photuna Signature Collection: 20 ready-made designs (frame +
-// matching slots) included with every paid plan. Trials do not include it.
+// The Studio Photuna Signature Collection: ready-made designs (frame +
+// matching slots) from the Maison, Edition and Atelier sets, included with
+// every paid plan. Trials do not include it.
+//
+// Designs from the first collection (v1, ids like sig-52-vows) are no longer
+// offered, but operators who applied them keep them: the overlay already sits
+// in their frame library.
 //
 // Access is enforced by Storage, not by this file: the print-quality overlays
 // sit in the private "signature-frames" bucket and only accounts on a paid
@@ -35,7 +40,9 @@ export function buildSignatureTemplate(design) {
   const frameId = signatureFrameId(design);
   return {
     id: signatureTemplateId(design),
-    name: `${design.name} · ${design.layout}`,
+    // The photo count tells apart same-name designs (Atelier themes come in
+    // 3- and 4-photo versions of one size).
+    name: `${design.name} · ${design.layout} · ${design.slots.length} ${design.slots.length === 1 ? "photo" : "photos"}`,
     isSignature: true,
     previewMeta: {
       layout: design.layout,

@@ -26,7 +26,7 @@ window.fetch = (url, opts) => {
   if (!String(url).includes("supabase")) return realFetch(url, opts);
   // ?sigdir=/some/path serves Signature Collection downloads from a local
   // folder, so applying a design can be tried without the server.
-  const sig = String(url).match(/\/storage\/v1\/object\/(?:authenticated\/)?signature-frames\/v1\/[^/]+\/([^/?]+)/);
+  const sig = String(url).match(/\/storage\/v1\/object\/(?:authenticated\/)?signature-frames\/(?:[^/?]+\/)*([^/?]+)/);
   const sigDir = new URLSearchParams(window.location.search).get("sigdir");
   if (sig && sigDir) return realFetch(`${sigDir}/${sig[1]}`);
   // Otherwise the demo's own half-resolution copies (see SIGNATURE_DEMO_URLS).
@@ -50,7 +50,8 @@ const absoluteUrl = (u) => new URL(u, window.location.href).href;
 
 // The Signature Collection, at half resolution: sharp on screen, not print
 // quality, so the public demo does not give the paid files away. Copies live in
-// ./signature-demo (made from the collection's 2x6/4x6/6x2/6x4 folders).
+// ./signature-demo, written by scripts/generate-signature-collection.js and
+// named after each design's key.
 const signatureFiles = require.context("./signature-demo", false, /\.png$/);
 const SIGNATURE_DEMO_URLS = Object.fromEntries(
   signatureFiles.keys().map((k) => [k.replace("./", ""), absoluteUrl(signatureFiles(k))])
@@ -61,8 +62,8 @@ const SIG_FRAMES = SIGNATURE_DESIGNS
   .filter((fr) => Object.values(fr.previews)[0]?.originalDataUrl);
 const sigTemplates = (keys) => SIG_TEMPLATES.filter((t) => keys.some((k) => t.id === `sig-${k}`));
 const sigFrames = (keys) => SIG_FRAMES.filter((fr) => keys.some((k) => fr.id === signatureFrameId({ key: k })));
-const CORPORATE_DESIGNS = ["65-slate", "56-classic", "70-elegance", "59-midnight", "53-disco", "67-holiday"];
-const WEDDING_DESIGNS = ["52-vows", "57-merlot", "70-elegance", "64-bow"];
+const CORPORATE_DESIGNS = ["edition-onyx", "maison-chrome", "edition-alloy", "edition-noir", "edition-corvus", "atelier-studio-photuna-2x6-4"];
+const WEDDING_DESIGNS = ["maison-ecru", "edition-perla", "edition-plume", "edition-fleur"];
 
 const now = Date.now();
 const day = 86400000;

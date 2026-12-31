@@ -192,10 +192,8 @@ const LOCALES = {
     choose: "Choose",
     your: "your",
     template: "Template",
-    descBusiness:
-      "After you’ve selected your perfect template, the next step is quick and easy—heading over to the payment section to secure your choice.",
-    descRental:
-      "After you’ve selected your template, we’ll jump straight to the camera.",
+    descBusiness: "Tap a design. You'll pay next, then take your photos.",
+    descRental: "Tap a design to start taking photos.",
     secondsSuffix: "s",
     photo: "photo",
     photos: "photos",
@@ -204,10 +202,8 @@ const LOCALES = {
     choose: "Pumili",
     your: "ng iyong",
     template: "Template",
-    descBusiness:
-      "Pagkapili ng template, mabilis ang susunod—diretso sa bayad.",
-    descRental:
-      "Pagkapili ng template, derecho na tayo sa camera.",
+    descBusiness: "Mag-tap ng disenyo. Magbabayad ka muna, saka kukuha ng litrato.",
+    descRental: "Mag-tap ng disenyo para magsimulang kumuha ng litrato.",
     secondsSuffix: "seg",
     photo: "litrato",
     photos: "litrato",
@@ -658,11 +654,14 @@ export default function TemplateScreen({
         onSelect(tpl);
         if (typeof onApplyTemplate === "function") onApplyTemplate(tpl);
       }}
-      className={`${isPortrait ? "w-full h-full min-h-0 p-2" : "flex-shrink-0 snap-start w-[26vw] min-w-[240px] max-w-[460px] p-3"} flex flex-col items-center group touch-manipulation rounded-xl focus:outline-none focus-visible:ring-4`}
+      className={`${isPortrait ? "w-full h-full min-h-0 p-2 justify-center" : "flex-shrink-0 snap-start w-[26vw] min-w-[240px] max-w-[460px] p-3"} flex flex-col items-center group touch-manipulation rounded-xl focus:outline-none focus-visible:ring-4`}
       style={{ backgroundColor: "transparent" }}
     >
       <div
-        className={`flex justify-center w-full ${isPortrait ? "flex-1 min-h-0 items-end" : "h-[52vh] items-center"} transition-transform duration-200 group-active:scale-[0.97]`}
+        className={`flex justify-center w-full ${isPortrait
+          // Tall designs fill the cell; wide ones sit with their label, centred.
+          ? (["6x4", "6x2"].includes(String(tpl.layout).toLowerCase()) ? "items-center" : "flex-1 min-h-0 items-end")
+          : "h-[52vh] items-center"} transition-transform duration-200 group-active:scale-[0.97]`}
       >
         {tpl.slots.length > 0 ? (
           <TemplateSample
@@ -702,7 +701,8 @@ export default function TemplateScreen({
       >
         {tpl.name}
       </div>
-      {tpl.photoCount > 0 && (
+      {/* Names often already say it ("Chrome · 4x6 · 4 photos"). */}
+      {tpl.photoCount > 0 && !/\d+\s*(photos?|shots?|litrato)/i.test(tpl.name) && (
         <div style={{ ...TYPE.caption, fontFamily: generalFont, color: theme.muted, marginTop: 2 }}>
           {tpl.photoCount} {tpl.photoCount === 1 ? t.photo : t.photos}
         </div>
@@ -745,8 +745,14 @@ export default function TemplateScreen({
           {/* Carousel */}
           <div
             ref={carouselRef}
-            className={`template-carousel flex-1 min-h-0 ${isPortrait ? "overflow-y-auto overflow-x-hidden snap-y snap-mandatory" : "flex items-center overflow-x-auto overflow-y-hidden snap-x snap-mandatory px-8 sm:px-12 lg:px-16"} [scrollbar-width:none] [-ms-overflow-style:none]`}
-            style={{ WebkitOverflowScrolling: "touch", scrollBehavior: "smooth", ...(isPortrait ? { padding: '0 4vw' } : { paddingTop: '1rem', paddingBottom: '1rem' }) }}
+            className={`template-carousel flex-1 min-h-0 ${isPortrait ? "overflow-y-auto overflow-x-hidden snap-y snap-mandatory" : "flex items-center overflow-x-auto overflow-y-hidden snap-x snap-mandatory"} [scrollbar-width:none] [-ms-overflow-style:none]`}
+            style={{ WebkitOverflowScrolling: "touch", scrollBehavior: "smooth", ...(isPortrait ? { padding: '0 4vw' } : {
+              paddingTop: '1rem',
+              paddingBottom: '1rem',
+              // Cards line up with the title above: its inset less the card's own 12px padding.
+              paddingInline: 'calc(clamp(16px, 3vw, 48px) - 12px)',
+              scrollPaddingInline: 'calc(clamp(16px, 3vw, 48px) - 12px)',
+            }) }}
           >
             <div
               className={isPortrait ? "flex flex-col h-full" : "flex gap-6 sm:gap-8 lg:gap-10 items-center"}

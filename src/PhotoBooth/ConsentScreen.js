@@ -19,7 +19,8 @@ import {
 } from "../components/booth/boothUi";
 
 const CONSENT_VERSION = "1.0";
-const IDLE_SECONDS = 20;
+// Long enough for two people to read the panel and decide; any touch restarts it.
+const IDLE_SECONDS = 45;
 // An operator's disclaimer can be long; give guests time to read it.
 const DISCLAIMER_IDLE_SECONDS = 60;
 

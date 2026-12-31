@@ -262,7 +262,7 @@ export default function StorageChoiceScreen({
                   </div>
                   <div
                     style={{
-                      fontSize: "clamp(11px, 1.3vw, 14px)",
+                      fontSize: "clamp(12px, 1.2vmax, 17px)",
                       color: primary ? `rgba(${hexToRgb(buttonFontColor)}, 0.75)` : mutedColor,
                       marginTop: 3,
                       lineHeight: 1.5,
@@ -300,7 +300,7 @@ export default function StorageChoiceScreen({
           </div>
           <p
             style={{
-              fontSize: "clamp(10px, 1.1vw, 12px)",
+              fontSize: "clamp(12px, 1.1vmax, 16px)",
               color: idleSecondsLeft <= 5 ? "#ef4444" : mutedColor,
               opacity: 0.75,
             }}

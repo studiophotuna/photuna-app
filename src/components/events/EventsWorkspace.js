@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Menu, MenuButton, MenuItem, MenuItems, MenuSeparator } from "@headlessui/react";
 import PageHero from "../dashboard/PageHero";
+import BoothDisplayPreview, { useLivePreviewDisplay } from "./BoothDisplayPreview";
 import {
   BTN_PRIMARY, BTN_GHOST, BTN_SM, BTN_SM_PRIMARY, BTN_SM_QUIET, BTN_ICON, INPUT_SM,
   MENU_PANEL, MENU_ITEM, FOCUS_VISIBLE, SECTION_TITLE,
@@ -146,6 +147,7 @@ function EventMenu({ ev, galleryEnabled, onOpen, onStart, onDuplicate, onGallery
 }
 
 function EventDetail({ ev, info, today, galleryEnabled, fmtAmt, onOpen, onStart, onSetDate, onGalleryBranding, onGalleryQr, onClose }) {
+  const [previewDisplay] = useLivePreviewDisplay();
   const nTemplates = ev.appliedTemplates?.length ?? 0;
   const nFrames = ev.appliedFrames?.length ?? 0;
   const nTones = ev.appliedTones?.length ?? 0;
@@ -156,7 +158,8 @@ function EventDetail({ ev, info, today, galleryEnabled, fmtAmt, onOpen, onStart,
   const checks = [
     { label: "Templates", value: nTemplates || "None", tone: nTemplates ? "ok" : "warn", hint: nTemplates ? null : "Apply one to start the booth" },
     { label: "Frames", value: nFrames || "None", tone: nFrames ? "ok" : "none" },
-    { label: "Tones", value: nTones || "Original only", tone: nTones ? "ok" : "none" },
+    // With none turned on, the booth offers every built-in tone.
+    { label: "Tones", value: nTones || "All built-in", tone: nTones ? "ok" : "none" },
     business
       ? { label: "Payment", value: info.paymentLabel || "Off", tone: info.paymentLabel ? "ok" : "warn", hint: info.paymentLabel ? null : "Guests won't be charged" }
       : { label: "Mode", value: "Rental, no payment", tone: "ok" },
@@ -165,8 +168,17 @@ function EventDetail({ ev, info, today, galleryEnabled, fmtAmt, onOpen, onStart,
 
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-      <div className="relative aspect-[2/1] border-b border-slate-200 dark:border-slate-700">
-        <WelcomePreview appearance={ev.appearance} />
+      {/* The booth's real welcome screen, at the display size chosen on
+          Appearance → Live Preview. */}
+      <div className="relative border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/40">
+        <BoothDisplayPreview
+          display={previewDisplay}
+          appearance={ev.appearance || {}}
+          maxHeight={220}
+          backdrop={ev.appearance?.backgroundType === "camera" ? (
+            <div className="flex h-full w-full items-end justify-center bg-slate-800 pb-2 text-[11px] text-white/70">Live camera background</div>
+          ) : null}
+        />
         {onClose && (
           <button type="button" onClick={onClose} className={`absolute right-2 top-2 inline-flex h-8 w-8 items-center justify-center rounded-md bg-white/90 text-slate-600 shadow-sm hover:bg-white ${FOCUS_VISIBLE}`} aria-label="Close details">
             <Icon d={ICONS.close} />
@@ -174,7 +186,7 @@ function EventDetail({ ev, info, today, galleryEnabled, fmtAmt, onOpen, onStart,
         )}
       </div>
 
-      <div className="space-y-5 p-5">
+      <div className="space-y-4 p-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{ev.name || "Untitled event"}</h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -249,7 +261,7 @@ function CreateEventPanel({ events, form, ready, onCreate, onCancel, canCancel }
   const copyId = form.copyEnabled ? String(form.copyFromId || "") : "";
 
   return (
-    <section id="create-event-section" className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900" aria-labelledby="create-event-title">
+    <section id="create-event-section" className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900" aria-labelledby="create-event-title">
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
           <h2 id="create-event-title" className={SECTION_TITLE}>New event</h2>
@@ -439,7 +451,7 @@ export default function EventsWorkspace({
   const filters = [["upcoming", "Upcoming"], ["past", "Past"], ["all", "All"]];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHero title="Events" description="Each event holds the branding, templates and session settings for one booking.">
         {!showCreate && (
           <button type="button" onClick={() => setCreateOpen(true)} className={BTN_PRIMARY}>
@@ -461,7 +473,7 @@ export default function EventsWorkspace({
       )}
 
       {events.length > 0 && (
-        <div className={`grid items-start gap-6 ${wide ? "grid-cols-[minmax(0,1fr),360px]" : "grid-cols-1"}`}>
+        <div className={`grid items-start gap-4 ${wide ? "grid-cols-[minmax(0,1fr),360px]" : "grid-cols-1"}`}>
           <div id="event-library" className="min-w-0">
             {/* Toolbar */}
             <div className="mb-3 flex flex-wrap items-center gap-2">

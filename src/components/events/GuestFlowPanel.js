@@ -54,6 +54,9 @@ export default function GuestFlowPanel({
   timers,             // { enabled, values, defaults }
   stickers = null,    // { available, added, access, busyKey, onAdd, onRemove }; null hides stickers
   onOpenSection,      // (sectionId) => void
+  onStartBooth,       // () => void: Start booth, to try the flow for real
+  autosave = false,   // the event saves itself; changes reach the booth without pressing Save
+  children = null,    // step settings (consent, save destination, survey), under the list
 }) {
   const flow = sanitizeGuestFlow(flowInput);
   const business = appMode === "business";
@@ -101,7 +104,7 @@ export default function GuestFlowPanel({
           : "Add a sticker pack below to use this step";
       case "PRINT": return "Prints, then shows the gallery QR";
       case "SURVEY":
-        if (survey.questionCount === 0) return "Add questions in Session to use this step";
+        if (survey.questionCount === 0) return "Add questions in Guest survey below to use this step";
         return `${survey.questionCount} question${survey.questionCount === 1 ? "" : "s"}${surveyInline ? ", beside the QR code while the photos print" : ""}`;
       case "THANK_YOU": return "Then back to Welcome";
       default: return "";
@@ -122,10 +125,11 @@ export default function GuestFlowPanel({
   );
 
   return (
-    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr),380px]">
-      {/* The flow, in order */}
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr),380px]">
+      {/* The flow, in order, with the steps' own settings under it */}
+      <div className="min-w-0 space-y-4">
       <section className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900" aria-labelledby="flow-title">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 dark:border-slate-700">
           <div>
             <h2 id="flow-title" className={SECTION_TITLE}>What guests see, in order</h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -146,7 +150,7 @@ export default function GuestFlowPanel({
             const moved = MOVABLE[id] && flow[MOVABLE[id]] !== sanitizeGuestFlow()[MOVABLE[id]];
             const skipped = flow.smartSkips && ((id === "TEMPLATE" && templatesCount === 1));
             return (
-              <li key={id} className={`flex items-center gap-4 px-5 py-3 ${moved ? "bg-blue-50/60 dark:bg-blue-500/10" : ""}`}>
+              <li key={id} className={`flex items-center gap-4 px-4 py-3 ${moved ? "bg-blue-50/60 dark:bg-blue-500/10" : ""}`}>
                 <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${live_ ? (skipped ? "border border-dashed border-slate-300 text-slate-400 dark:border-slate-600" : "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900") : "border border-slate-200 text-slate-300 dark:border-slate-700 dark:text-slate-600"}`}>
                   {live_ ? n : "–"}
                 </span>
@@ -163,15 +167,61 @@ export default function GuestFlowPanel({
             );
           })}
         </ol>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          <span>Changes apply to the booth after you save the event.</span>
-          <button type="button" onClick={() => onOpenSection("sharing")} className={BTN_SM}>Walk through the booth</button>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          <span>{autosave ? "Changes save by themselves and apply the next time the booth starts." : "Changes apply to the booth after you save the event."}</span>
+          {onStartBooth && <button type="button" onClick={onStartBooth} className={BTN_SM}>Try the booth</button>}
         </div>
       </section>
+      {children}
+      {stickersOffered && (
+        <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900" aria-labelledby="sticker-packs-title">
+          <div className="flex items-center gap-2">
+            <h2 id="sticker-packs-title" className={SECTION_TITLE}>Sticker packs</h2>
+            <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-slate-100 dark:text-slate-900">Pro</span>
+          </div>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {stickers.access
+              ? "Add packs for guests to choose from. They're saved with this event, so the booth has them offline."
+              : "Sticker packs are included with Pro. Packs already added to this event keep working."}
+          </p>
+          <ul className="mt-3 space-y-2">
+            {stickers.available.map((p) => {
+              const added = stickers.added.includes(p.key);
+              const busy = stickers.busyKey === p.key;
+              return (
+                <li key={p.key} className="flex items-center gap-3 rounded-lg border border-slate-200 p-2.5 dark:border-slate-700">
+                  <span className="flex flex-shrink-0 -space-x-2" aria-hidden="true">
+                    {p.stickers.slice(0, 3).map((s) => (
+                      <img key={s.key} src={s.thumbnailDataUrl} alt="" className="h-9 w-9 rounded-md border border-slate-200 bg-slate-50 object-contain p-0.5 dark:border-slate-700 dark:bg-slate-800" />
+                    ))}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-slate-900 dark:text-slate-100">{p.name}</span>
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">{p.stickers.length} sticker{p.stickers.length === 1 ? "" : "s"}</span>
+                  </span>
+                  {added ? (
+                    <button type="button" onClick={() => stickers.onRemove(p.key)} disabled={!!stickers.busyKey} className={BTN_SM}>Remove</button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => stickers.onAdd(p)}
+                      disabled={!stickers.access || !!stickers.busyKey}
+                      className={`rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 ${FOCUS_VISIBLE}`}
+                    >
+                      {busy ? "Downloading…" : "Add"}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      </div>
 
       {/* Arrangement */}
       <aside className="space-y-4 xl:sticky xl:top-36" aria-label="Arrange the flow">
-        <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
           <h2 className={SECTION_TITLE}>Start from a preset</h2>
           <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
             {FLOW_PRESETS.map((p) => {
@@ -193,14 +243,14 @@ export default function GuestFlowPanel({
           <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Presets set the order and the options below. They never switch payment, consent or the survey on or off.</p>
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
           <h2 className={SECTION_TITLE}>Move steps</h2>
           <div className="mt-3 space-y-5">
             {[
               ["payment", "Payment", business && payment.enabled, business ? "Payment is switched off for this event." : "Payment is only taken in business mode."],
               ["consent", "Consent", consent.enabled, "Consent is switched off for this event."],
               ["storage", "Save destination", storage.enabled, "Save destination is switched off for this event."],
-              ["survey", "Survey", on.survey, survey.questionCount === 0 ? "Add survey questions in Session first." : "The survey is switched off for this event."],
+              ["survey", "Survey", on.survey, survey.questionCount === 0 ? "Add questions in Guest survey below first." : "The survey is switched off for this event."],
             ].map(([key, label, enabled, offNote]) => (
               <fieldset key={key} disabled={!enabled}>
                 <legend className="text-sm font-medium text-slate-900 dark:text-slate-100">{label}</legend>
@@ -237,52 +287,7 @@ export default function GuestFlowPanel({
           )}
         </section>
 
-        {stickersOffered && (
-          <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900" aria-labelledby="sticker-packs-title">
-            <div className="flex items-center gap-2">
-              <h2 id="sticker-packs-title" className={SECTION_TITLE}>Sticker packs</h2>
-              <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-slate-100 dark:text-slate-900">Pro</span>
-            </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              {stickers.access
-                ? "Add packs for guests to choose from. They're saved with this event, so the booth has them offline."
-                : "Sticker packs are included with Pro. Packs already added to this event keep working."}
-            </p>
-            <ul className="mt-3 space-y-2">
-              {stickers.available.map((p) => {
-                const added = stickers.added.includes(p.key);
-                const busy = stickers.busyKey === p.key;
-                return (
-                  <li key={p.key} className="flex items-center gap-3 rounded-lg border border-slate-200 p-2.5 dark:border-slate-700">
-                    <span className="flex flex-shrink-0 -space-x-2" aria-hidden="true">
-                      {p.stickers.slice(0, 3).map((s) => (
-                        <img key={s.key} src={s.thumbnailDataUrl} alt="" className="h-9 w-9 rounded-md border border-slate-200 bg-slate-50 object-contain p-0.5 dark:border-slate-700 dark:bg-slate-800" />
-                      ))}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-slate-900 dark:text-slate-100">{p.name}</span>
-                      <span className="block text-xs text-slate-500 dark:text-slate-400">{p.stickers.length} sticker{p.stickers.length === 1 ? "" : "s"}</span>
-                    </span>
-                    {added ? (
-                      <button type="button" onClick={() => stickers.onRemove(p.key)} disabled={!!stickers.busyKey} className={BTN_SM}>Remove</button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => stickers.onAdd(p)}
-                        disabled={!stickers.access || !!stickers.busyKey}
-                        className={`rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 ${FOCUS_VISIBLE}`}
-                      >
-                        {busy ? "Downloading…" : "Add"}
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-
-        <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
           <h2 className={SECTION_TITLE}>Faster sessions</h2>
           <div className="mt-3 space-y-4">
             <div className="flex items-start justify-between gap-4">

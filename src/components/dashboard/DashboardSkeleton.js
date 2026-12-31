@@ -85,7 +85,7 @@ export default function DashboardSkeleton() {
 
       {/* Main — mirrors Home: header, readiness strip, events and glance */}
       <main className="flex-1 min-w-0 overflow-hidden">
-        <div className="mx-auto w-full max-w-[1600px] space-y-8 px-6 pt-6 pb-4 xl:px-8 2xl:px-10">
+        <div className="mx-auto w-full max-w-[1600px] space-y-6 px-6 pt-6 pb-4 xl:px-8 2xl:px-10">
           <div className={`flex items-end justify-between border-b pb-5 ${dark ? "border-slate-800" : "border-slate-200"}`}>
             <div className="space-y-2">
               <Bar className="h-7 w-56" />
@@ -107,7 +107,7 @@ export default function DashboardSkeleton() {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
             <div className={`rounded-xl p-5 ${card}`}>
               <div className="space-y-4">
                 {Array.from({ length: 5 }).map((_, i) => (

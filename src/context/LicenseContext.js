@@ -110,7 +110,9 @@ async function fetchLicenseDirect(userId) {
         // by billing cycle (6 months monthly, 12 yearly), not access itself.
         // The legacy gallery_addon / gallery_tier columns are still honoured so
         // anyone who bought the retired add-on keeps what they paid for.
-        galleryTier:     data.gallery_tier || (data.gallery_addon ? 'plus' : (isPaid ? 'included' : 'free')),
+        // The column defaults to 'free', which is no choice at all: only a retired
+        // add-on tier ('plus'/'business') overrides what the plan gives.
+        galleryTier:     (data.gallery_tier && data.gallery_tier !== 'free') ? data.gallery_tier : (data.gallery_addon ? 'plus' : (isPaid ? 'included' : 'free')),
         galleryAddon:    Boolean(data.gallery_addon || (data.gallery_tier && data.gallery_tier !== 'free')),
         galleryEnabled:  Boolean(isPaid || data.gallery_addon || (data.gallery_tier && data.gallery_tier !== 'free')),
         galleryRetentionMonths: plan === 'yearly' ? 12 : (isPaid ? 6 : 0),

@@ -239,7 +239,7 @@ function buildSteps(eventsCount) {
             up your events and capturing memories.</P>
           <P style={{ marginTop: 8, color: "#6b7280", fontSize: 12.5 }}>
             You can replay this tour any time from the{" "}
-            <strong>Take a tour</strong> button in the sidebar.
+            <strong>Tour</strong> button at the bottom of the sidebar.
           </P>
         </div>
       ),

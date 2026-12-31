@@ -24,6 +24,8 @@ export const DEFAULT_GUEST_EXPERIENCE = Object.freeze({
   emailShare: { enabled: false },
   // Welcome and thank-you always show the logo; this covers the screens between.
   branding: { logoOnEveryScreen: true },
+  // Outline on the camera screen showing what of the frame lands in the slot.
+  camera: { cropGuide: true },
 });
 
 // Shown when the operator leaves a label empty.
@@ -70,6 +72,7 @@ export function sanitizeGuestExperience(input) {
   const survey = src.survey && typeof src.survey === "object" ? src.survey : {};
   const emailShare = src.emailShare && typeof src.emailShare === "object" ? src.emailShare : {};
   const branding = src.branding && typeof src.branding === "object" ? src.branding : {};
+  const camera = src.camera && typeof src.camera === "object" ? src.camera : {};
 
   const seen = new Set();
   const questions = (Array.isArray(survey.questions) ? survey.questions : [])
@@ -98,6 +101,7 @@ export function sanitizeGuestExperience(input) {
     },
     emailShare: { enabled: Boolean(emailShare.enabled) },
     branding: { logoOnEveryScreen: branding.logoOnEveryScreen !== false },
+    camera: { cropGuide: camera.cropGuide !== false },
   };
 }
 

@@ -10,6 +10,7 @@ import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported, pauseUsbLiveView } from "../services/usbLiveView";
 import { openCameraStream } from "../utils/camera";
 import { emitBoothEvent } from "../services/boothWebhooks";
+import { cropGuideRect, slotPixelAspect } from "../utils/cropGuide";
 
 
 function normalizeTemplateGuide(templateSelection) {
@@ -143,10 +144,13 @@ export default function PhotoScreen({
       ? primaryGuide.slots[Math.max(0, Math.min(activeGuideIndex, primaryGuide.slots.length - 1))]
       : null;
 
-  const showSlotGuide = event?.settings?.showSlotGuide ?? true;
+  // Crop guide: Session → Show crop guide (guestExperience.camera.cropGuide).
+  const showSlotGuide =
+    event?.settings?.guestExperience?.camera?.cropGuide !== false &&
+    (event?.settings?.showSlotGuide ?? true);
   const guideOpacity = event?.settings?.guideOpacity ?? 0.95;
   const guideColor = event?.settings?.guideColor ?? "#ffffff";
-  const guideMaskOpacity = event?.settings?.guideMaskOpacity ?? 0.22;
+  const guideMaskOpacity = event?.settings?.guideMaskOpacity ?? 0.4;
 
   const capturesRef = useRef([]);
 
@@ -184,6 +188,23 @@ export default function PhotoScreen({
   const usbPreviewStreamRef = useRef(null);
   const { active: usbPreviewActive } = useUsbLiveView(useUsbCamera, usbPreviewCanvasRef);
   const previewReady = cameraReady || usbPreviewActive;
+
+  // Size of the frame the preview shows (and the shot is taken from), for the
+  // crop guide. The USB live view canvas can change size without an event, so
+  // this is read twice a second; state only changes when the size does.
+  const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const read = () => {
+      const canvas = usbPreviewActive ? usbPreviewCanvasRef.current : null;
+      const video = videoRef.current;
+      const width = canvas?.width || video?.videoWidth || 0;
+      const height = canvas?.width ? canvas.height : video?.videoHeight || 0;
+      setFrameSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    read();
+    const id = setInterval(read, 500);
+    return () => clearInterval(id);
+  }, [usbPreviewActive, cameraReady]);
 
   // Stop the canvas stream used for motion clips when the camera's preview goes away.
   useEffect(() => {
@@ -350,6 +371,9 @@ export default function PhotoScreen({
 
   const t = {
     counter: isTagalog ? "Kunan" : "Shots",
+    getReady: isTagalog ? "Maghanda!" : "Get ready!",
+    lookHere: isTagalog ? "Tumingin sa camera" : "Look at the camera",
+    photoOf: (n, m) => (isTagalog ? `Litrato ${n} sa ${m}` : `Photo ${n} of ${m}`),
     preparingTitle: isTagalog ? "Inihahanda ang iyong mga litrato…" : "Getting your photos ready…",
     preparingBody: isTagalog ? "Sandali, ihahanda namin ang susunod na bahagi." : "Just a moment while we set up the next step.",
     cameraError: isTagalog
@@ -379,29 +403,39 @@ export default function PhotoScreen({
   /* ------------------------------------------------------------------ */
   /* Countdown logic                                                    */
   /* ------------------------------------------------------------------ */
+  // A short "Get ready" before the first countdown, so guests have time to
+  // step back and look at the camera once the preview is up.
+  const GET_READY_MS = 2500;
+  const [getReady, setGetReady] = useState(true);
+  useEffect(() => {
+    if (!previewReady || !getReady) return undefined;
+    const id = setTimeout(() => setGetReady(false), GET_READY_MS);
+    return () => clearTimeout(id);
+  }, [previewReady, getReady]);
+  const countdownLive = previewReady && !getReady;
   // Webhook: one "countdown started" per shot, when its countdown begins.
   const countdownAnnouncedRef = useRef(-1);
   useEffect(() => {
-    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    if (!countdownLive || isCapturing || photosTaken >= cfgShots) return;
     if (countdownAnnouncedRef.current === photosTaken) return;
     countdownAnnouncedRef.current = photosTaken;
     emitBoothEvent("countdown_started", { shot: photosTaken + 1, of: cfgShots, seconds: timer });
-  }, [previewReady, isCapturing, photosTaken, cfgShots]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [countdownLive, isCapturing, photosTaken, cfgShots]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Webhook: countdown progress, once per second (the "countdown" trigger event).
   const tickAnnouncedRef = useRef("");
   useEffect(() => {
-    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    if (!countdownLive || isCapturing || photosTaken >= cfgShots) return;
     const total = Math.max(1, Number(cfgCountdown) || 1);
     if (timer >= total) return;
     const key = `${photosTaken}:${timer}`;
     if (tickAnnouncedRef.current === key) return;
     tickAnnouncedRef.current = key;
     emitBoothEvent("countdown_tick", { shot: photosTaken + 1, of: cfgShots, percent: Math.round(((total - Math.max(0, timer)) / total) * 100) });
-  }, [timer, previewReady, isCapturing, photosTaken, cfgShots, cfgCountdown]);
+  }, [timer, countdownLive, isCapturing, photosTaken, cfgShots, cfgCountdown]);
 
   useEffect(() => {
-    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    if (!countdownLive || isCapturing || photosTaken >= cfgShots) return;
 
     if (timer <= 0) {
       capturePhoto();
@@ -413,10 +447,10 @@ export default function PhotoScreen({
     }, 1000);
 
     return () => clearInterval(id);
-  }, [timer, previewReady, isCapturing, photosTaken, cfgShots]);
+  }, [timer, countdownLive, isCapturing, photosTaken, cfgShots]);
 
   useEffect(() => {
-    if (!previewReady || isCapturing) return;
+    if (!countdownLive || isCapturing) return;
     if (photosTaken >= cfgShots) return;
     if (timer > FINAL_MOTION_CAPTURE_SECONDS) return;
 
@@ -427,7 +461,7 @@ export default function PhotoScreen({
     const slotIdx = targetIndex ?? photosTaken;
 
     startPreShotRecording(slotIdx, sessionIdRef.current);
-  }, [timer, previewReady, isCapturing, photosTaken, cfgShots, retakeIndices]);
+  }, [timer, countdownLive, isCapturing, photosTaken, cfgShots, retakeIndices]);
 
   /* ------------------------------------------------------------------ */
   /* Capture helpers                                                    */
@@ -729,6 +763,17 @@ export default function PhotoScreen({
     guideAspect
   );
 
+  // The part of the camera view that fills the current slot, in preview pixels.
+  const cropGuide = showSlotGuide && activeSlot && previewReady && photosTaken < cfgShots
+    ? cropGuideRect({
+        containerW: previewRect.width,
+        containerH: previewRect.height,
+        frameW: frameSize.width,
+        frameH: frameSize.height,
+        slotAspect: slotPixelAspect(activeSlot, primaryGuide.layout),
+      })
+    : null;
+
   const theme = boothTheme({ bgColor, headerFontColor, generalFontColor, buttonBgColor, buttonFontColor, headerFont, generalFont });
 
   // Shot progress as dots (filled = taken), which reads at a glance from the
@@ -822,11 +867,54 @@ export default function PhotoScreen({
             )}
           </div>
 
+          {/* Crop guide: the area outside the slot's crop is dimmed and the
+              crop is outlined, so guests can see what will be printed. */}
+          {cropGuide && (
+            <div className="absolute inset-0 pointer-events-none" aria-hidden="true" data-crop-guide>
+              <div
+                className="absolute"
+                style={{
+                  left: cropGuide.left,
+                  top: cropGuide.top,
+                  width: cropGuide.width,
+                  height: cropGuide.height,
+                  boxShadow: `0 0 0 9999px rgba(0, 0, 0, ${guideMaskOpacity})`,
+                  outline: `2px solid ${guideColor}`,
+                  outlineOffset: -2,
+                  opacity: guideOpacity,
+                  transition: "left 300ms ease, width 300ms ease, top 300ms ease, height 300ms ease",
+                }}
+              />
+            </div>
+          )}
+
           {/* Countdown: a single premium-white numeral, readable over any
               scene thanks to a soft shadow. Each second settles in from
               slightly larger. */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none" aria-live="polite">
-            {timer > 0 && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none" aria-live="polite">
+            {previewReady && getReady && photosTaken < cfgShots && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, ease: "easeOut" }}
+                className="flex flex-col items-center text-center select-none"
+                style={{ fontFamily: generalFont, color: "#ffffff", textShadow: "0 2px 4px rgba(0,0,0,0.25), 0 8px 28px rgba(0,0,0,0.3)" }}
+              >
+                <span style={{ fontSize: "clamp(48px, 7vmax, 120px)", fontWeight: 700, lineHeight: 1.05, letterSpacing: "-0.02em" }}>{t.getReady}</span>
+                <span style={{ fontSize: "clamp(20px, 2.2vmax, 36px)", fontWeight: 600, marginTop: 12 }}>
+                  {t.lookHere} · {t.photoOf(photosTaken + 1, cfgShots)}
+                </span>
+              </motion.div>
+            )}
+            {countdownLive && timer > 0 && photosTaken < cfgShots && (
+              <span
+                className="select-none"
+                style={{ order: 2, marginTop: 8, fontFamily: generalFont, color: "#ffffff", fontSize: "clamp(18px, 2vmax, 32px)", fontWeight: 600, textShadow: "0 2px 8px rgba(0,0,0,0.35)" }}
+              >
+                {t.photoOf(photosTaken + 1, cfgShots)}
+              </span>
+            )}
+            {countdownLive && timer > 0 && (
               <motion.span
                 key={timer}
                 initial={{ opacity: 0, scale: 1.35 }}

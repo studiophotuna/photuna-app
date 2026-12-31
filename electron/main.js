@@ -233,6 +233,13 @@ process.on("unhandledRejection", (reason, promise) => {
  * -----------------------------------------------------*/
 const USERDATA = app.getPath("userData");
 const USERS_DIR = path.join(USERDATA, "users"); // per-user root
+
+// The booth's own log (<userData>/logs/app.log), exported from Settings →
+// Audit & Logs. Secrets, emails and images are stripped before writing.
+const { createAppLog, redactValue } = require("./services/appLog");
+const appLog = createAppLog({ dir: path.join(USERDATA, "logs") });
+appLog.captureConsole("main");
+console.log(`[app] ${APP_FULL_NAME} started on ${os.type()} ${os.release()} (${os.arch()})`);
 ensureDir(USERS_DIR);
 
 function getEffectiveStorageRoot(userId, storagePath) {
@@ -2396,6 +2403,10 @@ app.on("before-quit", () => {
   if (cameraHelperInstance) cameraHelperInstance.stop().catch(() => {});
 });
 
+app.on("will-quit", () => {
+  try { appLog.flushSync(); } catch { /* ignore */ }
+});
+
 ipcMain.handle("gallery:get-event-sessions", async (_event, { eventId, userId, accessToken } = {}) => {
   try {
     if (!eventId) return { ok: false, sessions: [], error: "eventId required" };
@@ -2952,6 +2963,16 @@ function createWindow() {
   mainWindow = win;
   win.on("closed", () => {
     if (mainWindow === win) mainWindow = null;
+  });
+
+  // The dashboard's and booth's warnings and errors go to the app log too.
+  win.webContents.on("console-message", (event, level, message, line, sourceId) => {
+    const lvl = typeof level === "number" ? level : ({ warning: 2, error: 3 }[event?.level] ?? 0);
+    if (lvl < 2) return;
+    const msg = typeof message === "string" ? message : event?.message;
+    const src = sourceId ?? event?.sourceId;
+    const ln = line ?? event?.lineNumber;
+    appLog.write(lvl >= 3 ? "error" : "warn", "screen", [msg, src ? `(${String(src).split("/").pop()}:${ln})` : ""]);
   });
 
   // Auto-restart on renderer crash
@@ -4399,12 +4420,14 @@ app.whenReady().then(async () => {
   safeHandle("log:clear", async () => {
     try {
       const exportDir = path.join(USERDATA, "logs");
+      const removedLogs = appLog.clear();
       if (!fs.existsSync(exportDir)) return { ok: true, message: "No logs to clear" };
       const files = fs.readdirSync(exportDir).filter(f => f.endsWith(".txt"));
       for (const f of files) {
         try { fs.unlinkSync(path.join(exportDir, f)); } catch { }
       }
-      return { ok: true, message: `Cleared ${files.length} log file(s)` };
+      console.log("[app] Logs cleared from Settings");
+      return { ok: true, message: `Cleared ${files.length + removedLogs} log file(s)` };
     } catch (err) {
       return { ok: false, error: String(err) };
     }
@@ -5631,38 +5654,67 @@ app.whenReady().then(async () => {
     }
   });
 
-  // ===== Export logs (very simple trace bundle) =====
+  // ===== Export logs: the app log plus a redacted summary of this booth =====
+  // Safe to email to support: payment keys, passwords, tokens, guest emails
+  // and images are removed, and guest session details are left out.
   safeHandle("log:export", async () => {
     try {
-      const exportDir = path.join(USERDATA, "logs");
-      ensureDir(exportDir);
-      const file = path.join(exportDir, `export-${Date.now()}.txt`);
+      const { dialog: saveDialog, shell: fileShell } = require("electron");
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+      const picked = await saveDialog.showSaveDialog(mainWindow ?? undefined, {
+        title: "Export Studio Photuna logs",
+        defaultPath: path.join(app.getPath("downloads"), `photuna-logs-${stamp}.txt`),
+        filters: [{ name: "Text", extensions: ["txt"] }],
+      });
+      if (picked.canceled || !picked.filePath) return null;
+      const file = picked.filePath;
 
-      // collect a few core blobs
-      const blobs = [];
+      const sections = [];
       try {
         const { eventsFile } = getPaths(); // current user
-        blobs.push({ key: "events.json", data: fs.readFileSync(eventsFile, "utf8") });
-      } catch { }
+        const events = JSON.parse(fs.readFileSync(eventsFile, "utf8"));
+        const summary = (Array.isArray(events) ? events : []).map((ev) => ({
+          id: ev?.id,
+          name: ev?.name,
+          date: ev?.date,
+          sessions: Array.isArray(ev?.sessions) ? ev.sessions.length : 0,
+          unfinished: Array.isArray(ev?.sessions) ? ev.sessions.filter((s) => s?.completed === false).length : 0,
+          templates: Array.isArray(ev?.appliedTemplates) ? ev.appliedTemplates.length : 0,
+          frames: Array.isArray(ev?.appliedFrames) ? ev.appliedFrames.length : 0,
+          settings: redactValue(ev?.settings ?? {}),
+        }));
+        sections.push({ key: "Events (summary; guest details left out)", data: JSON.stringify(summary, null, 2) });
+      } catch (err) {
+        sections.push({ key: "Events", data: `Could not read: ${err?.message || err}` });
+      }
       try {
         const settings = (typeof store.getSettings === "function" ? store.getSettings() : store.get("settings")) || {};
-        blobs.push({ key: "settings.json", data: JSON.stringify(settings, null, 2) });
+        sections.push({ key: "Booth settings (secrets removed)", data: JSON.stringify(redactValue(settings), null, 2) });
       } catch { }
+      try {
+        const health = global._healthMonitor ? global._healthMonitor.getSnapshot() : null;
+        if (health) sections.push({ key: "Device health", data: JSON.stringify(redactValue(health), null, 2) });
+      } catch { }
+      const lines = appLog.tail(5000);
+      sections.push({ key: `App log (last ${lines.length} lines)`, data: lines.join("\n") || "(empty)" });
 
       const content = [
         `Studio Photuna Booth App Log Export`,
         `Date: ${new Date().toISOString()}`,
         `App: ${APP_FULL_NAME}`,
         `OS: ${os.type()} ${os.arch()} ${os.release()}`,
+        `Payment keys, passwords, tokens, email addresses and images have been removed.`,
         ``,
-        ...blobs.map(b => `----- ${b.key} -----\n${b.data}\n`)
+        ...sections.map(b => `----- ${b.key} -----\n${b.data}\n`)
       ].join("\n");
 
       fs.writeFileSync(file, content, "utf8");
+      console.log("[app] Logs exported");
+      try { fileShell.showItemInFolder(file); } catch { }
       return file; // renderer expects a path-like return it can toast
     } catch (err) {
       console.error("log:export error", err);
-      return null;
+      return { ok: false, error: String(err?.message || err) };
     }
   });
 

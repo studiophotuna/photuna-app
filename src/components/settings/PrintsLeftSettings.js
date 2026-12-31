@@ -49,7 +49,7 @@ function openLink(url) {
 function noteText(note) {
   if (!note) return null;
   if (note === "hiti_sdk_needed") return "HiTi printers can't be read yet (HiTi's developer kit is needed). The booth counts its prints instead.";
-  if (note === "dnp_library_missing") return "DNP's status library wasn't found on this PC. Get it from DNP (see Get DNP's status library), then Refresh. Until then the booth counts prints.";
+  if (note === "dnp_library_missing") return "DNP's status library wasn't found on this PC. Get it from DNP (see DNP status library below), then Refresh. Until then the booth counts prints.";
   if (note === "busy") return "The printer is busy, so it wasn't asked (DNP advises not to while printing). Showing the booth's count.";
   if (note.startsWith("dnp_error")) return "The printer didn't answer. Check it's on and connected by USB. Showing the booth's count.";
   return null;
@@ -167,8 +167,8 @@ export default function PrintsLeftSettings({ ui }) {
       </div>
 
       <div className={`${cardClass} self-start`}>
-        <CardHeading title="Low paper warning" />
-        <div className="mt-2 flex items-center gap-2">
+        <CardHeading title="Low paper warning" description="The prints-left figure turns amber at this level." />
+        <div className="mt-3 flex items-center gap-2">
           <label htmlFor="paper-low" className="text-sm text-slate-700 dark:text-slate-200">Warn at</label>
           <input
             id="paper-low"
@@ -180,37 +180,36 @@ export default function PrintsLeftSettings({ ui }) {
           />
           <span className="text-sm text-slate-500 dark:text-slate-400">prints left</span>
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-          The figure turns amber, and the Paper low webhook fires once per roll (Booth setup → Integrations).
+        <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          The Paper low webhook also fires once per roll (Booth setup → Integrations).
         </p>
-        <div className="mt-4 text-xs font-medium text-slate-700 dark:text-slate-200">DNP status library</div>
-        <p className="mt-1 break-all text-xs text-slate-500 dark:text-slate-400">
+      </div>
+
+      <div className={`xl:col-span-3 ${cardClass}`}>
+        <CardHeading
+          title="DNP status library"
+          description="To read prints left from a DNP printer, download DNP's free tool for your model. The booth finds the library by itself; press Refresh afterwards."
+        >
+          <button type="button" className={BTN} onClick={choose}>Choose the library…</button>
+        </CardHeading>
+        <p className="mt-2 break-all text-xs text-slate-500 dark:text-slate-400">
           {data?.libraries?.length
             ? `Found: ${data.libraries.map((l) => `${l.file} (${l.bits}-bit)`).join("; ")}`
-            : "Not found on this PC yet."}
+            : "Not found on this PC yet. Saved it somewhere else? Use Choose the library."}
         </p>
-
-        <div className="mt-4 text-xs font-medium text-slate-700 dark:text-slate-200">Get DNP&apos;s status library</div>
-        <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-          To read prints left from a DNP printer, download DNP&apos;s free tool for your model from DNP. The booth finds the library by itself; press Refresh afterwards.
-        </p>
-        <ul className="mt-2 space-y-3">
+        <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
           {DNP_SOURCES.map((src) => (
-            <li key={src.tool} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+            <li key={src.tool} className="flex flex-col rounded-lg border border-slate-200 p-3 dark:border-slate-700">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{src.models}</div>
               <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{src.tool}, from {src.from}</div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{src.how}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
+              <p className="mt-1 flex-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{src.how}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" className={BTN} onClick={() => openLink(src.file)}>Download</button>
                 <button type="button" className={BTN} onClick={() => openLink(src.page)}>DNP&apos;s download page</button>
               </div>
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-          Saved it somewhere else? Point the booth at it:
-        </p>
-        <button type="button" className={`${BTN} mt-2`} onClick={choose}>Choose the library…</button>
       </div>
     </div>
   );

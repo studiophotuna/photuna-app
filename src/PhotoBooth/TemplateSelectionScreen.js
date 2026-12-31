@@ -6,6 +6,7 @@ import { normalizeToFileUrl } from "../utils/mediaUrl";
 import { loadGoogleFont } from "../utils/fontLoader";
 import { useLayout } from "../utils/useLayout";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, RADIUS, TYPE, logoOnEveryScreen } from "../components/booth/boothUi";
+import { templateDesignOverlay } from "../lib/templateDesign";
 
 /* ---------------------------- Helpers ---------------------------- */
 /** Parse capture filename meta: capture_<index>-of-<total>_<timestamp>.jpg */
@@ -32,6 +33,7 @@ const STRINGS = {
     secondsSuffix: "s",
     pickTitle: "Pick your photos",
     pickHint: "Tap them in the order you want them printed. Tap a photo on the print to take it out.",
+    placedHint: "Placed in the order you took them. Tap Next, or Clear to choose again.",
     chosen: (n, m) => `${n} of ${m}`,
     clear: "Clear",
     remove: "Remove photo from slot",
@@ -53,6 +55,7 @@ const STRINGS = {
     secondsSuffix: "seg",
     pickTitle: "Piliin ang iyong mga litrato",
     pickHint: "I-tap ayon sa pagkakasunod na gusto mong ma-print. I-tap ang litrato sa print para alisin ito.",
+    placedHint: "Nakaayos ayon sa pagkakakuha. I-tap ang Susunod, o Burahin para pumili ulit.",
     chosen: (n, m) => `${n} sa ${m}`,
     clear: "Burahin",
     remove: "Alisin ang litrato sa puwesto",
@@ -300,6 +303,34 @@ export default function TemplateSelectionScreen({
     return map;
   }, [template.slots, primarySlots, selectedIndices]);
 
+  /* ---------------- Frame and design over the slots ---------------- */
+  // The template's active frame and its design layer, drawn over the photos as
+  // the print composer does (FrameFilterScreen), so guests see the print they
+  // chose while placing photos. Preview only: nothing here changes the print.
+  const [frameOverlaySrc, setFrameOverlaySrc] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const meta = templateProp?.previewMeta ?? {};
+    const attached = Array.isArray(meta.attachedFrameIds) ? meta.attachedFrameIds : [];
+    const api = typeof window !== "undefined" ? (window.electron ?? window.api) : null;
+    setFrameOverlaySrc(null);
+    if (!attached.length || !api?.getFrames) return undefined;
+    (async () => {
+      try {
+        const list = await api.getFrames();
+        const frames = (Array.isArray(list) ? list : []).filter((f) => attached.includes(f.id));
+        const key = normalizedLayout;
+        const ov = (f) => f?.previews?.[key]?.originalDataUrl ?? null;
+        const chosen = frames.find((f) => f.id === meta.activeFrameId && ov(f)) ?? frames.find((f) => ov(f));
+        if (alive) setFrameOverlaySrc(chosen ? ov(chosen) : null);
+      } catch {
+        if (alive) setFrameOverlaySrc(null);
+      }
+    })();
+    return () => { alive = false; };
+  }, [templateProp, normalizedLayout]);
+  const designOverlaySrc = useMemo(() => templateDesignOverlay(templateProp), [templateProp]);
+
   /* ---------------- Save selection ---------------- */
   const onSave = async () => {
     if (hasAutoAdvancedRef.current) return;
@@ -355,6 +386,7 @@ export default function TemplateSelectionScreen({
   useEffect(() => {
     setSelectedIndices([]);
     hasAutoAdvancedRef.current = false;
+    prefilledRef.current = false;
     setTimeLeft(effectiveCountdownStart);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId, photoKey, templateProp?.id, effectiveCountdownStart]);
@@ -371,6 +403,21 @@ export default function TemplateSelectionScreen({
   // shooting order and continue through the same save a guest would trigger.
   // Declared after the reset effect above so that reset cannot undo it.
   const autoArrangeReady = autoArrange && totalSlots > 0 && photos.length === totalSlots;
+
+  // Without the skip, still start with the shots placed in shooting order when
+  // they exactly fill the template: guests only tap Next, or Clear to choose.
+  // Once per session, so Clear really clears.
+  const prefilledRef = useRef(false);
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    if (autoArrange || prefilledRef.current || totalSlots === 0 || photos.length !== totalSlots) return;
+    prefilledRef.current = true;
+    setSelectedIndices(photos.map((_, i) => i));
+    setPrefilled(true);
+  }, [autoArrange, totalSlots, photos]);
+  useEffect(() => {
+    if (prefilled && selectedIndices.length < totalSlots) setPrefilled(false);
+  }, [prefilled, selectedIndices, totalSlots]);
   useEffect(() => {
     if (!autoArrangeReady || hasAutoAdvancedRef.current) return;
     if (selectedIndices.length === 0) {
@@ -495,6 +542,12 @@ export default function TemplateSelectionScreen({
                 </div>
               );
             })}
+            {frameOverlaySrc && (
+              <img src={frameOverlaySrc} alt="" aria-hidden="true" draggable={false} className="absolute inset-0 w-full h-full pointer-events-none" />
+            )}
+            {designOverlaySrc && (
+              <img src={designOverlaySrc} alt="" aria-hidden="true" draggable={false} className="absolute inset-0 w-full h-full pointer-events-none" />
+            )}
           </div>
         );
         const sheet = (key) => (
@@ -524,7 +577,7 @@ export default function TemplateSelectionScreen({
             <section className="min-h-0 min-w-0 flex flex-col" style={isPortrait ? { flex: 1 } : { borderLeft: `1px solid ${theme.line}` }}>
               <div className={`shrink-0 ${isPortrait ? "px-[4vw] pt-2" : "px-7 pt-2"}`}>
                 <h2 style={{ ...TYPE.title, fontFamily: headerFont, color: brandColor }}>{T.pickTitle}</h2>
-                <p className="mt-1" style={{ ...TYPE.caption, color: theme.muted }}>{T.pickHint}</p>
+                <p className="mt-1" style={{ ...TYPE.caption, color: theme.muted }}>{prefilled ? T.placedHint : T.pickHint}</p>
                 <div className="mt-3 flex items-center gap-3" aria-live="polite">
                   <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: theme.line }}>
                     <div

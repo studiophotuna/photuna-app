@@ -64,12 +64,14 @@
       even loaded, and drawn over the app until App.js reports its first screen
       is ready (window.__photunaStartup.ready). The animation lives in an iframe
       so its own styles never touch the app's. The theme follows the dashboard
-      setting the app keeps in localStorage. Not shown on the #/website route.
+      setting the app keeps in localStorage. Not shown on the #/website route or in the Live Preview frame (?boothPreview).
     -->
     <script>
       (function () {
         try {
           if (String(location.hash || '').indexOf('#/website') === 0) return;
+          // The dashboard's Live Preview frame shows a booth screen, not the app.
+          if (/[?&]boothPreview(=|&|$)/.test(String(location.search || ''))) return;
           var pref = null;
           try { pref = localStorage.getItem('photuna.dashboardTheme'); } catch (e) {}
           var dark = pref === 'dark' || (pref === 'system' && window.matchMedia &&

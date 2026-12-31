@@ -17,7 +17,7 @@ Designed for a Full HD monitor first. Window behaviour is set in effective pixel
 ## Structure (sign-in to editor)
 
 ```
-Sign-in / device limit  →  Home  →  Events  →  open event (Appearance … Preview & sharing)  →  Template Editor
+Sign-in / device limit  →  Home  →  Events  →  open event (Appearance … Sharing)  →  Template Editor
 ```
 
 ### Signed out: `AuthShell` (AuthGate.js, exported)
@@ -33,14 +33,17 @@ the logo expands it over the page. It never hides behind a ☰ button.
 
 1. Home, Events (with count)
 2. **The open event**: its name with a green dot, then its sections nested beneath:
-   Appearance · Templates · Frames · Tones · Colors · Session · Analytics · Preview & sharing
+   Appearance · Templates · Frames · Tones · Colors · Session · Guest flow · Analytics · Sharing.
+   Session is how a session runs (countdown, shots, retakes, timers, pricing); Guest flow is
+   every guest screen in order, with consent, save destination and the survey set up there
    (`EVENT_SECTIONS`). With no event open, a dashed note says how to open one.
 3. Booth: Booth setup, Remote booths
 4. Business: Reports, Billing & gallery
-5. Footer: Help center, Take a tour, then the account row (avatar, name, email, sign-out icon)
+5. Footer: Help and Tour on one row, then the account row (avatar, name, email, sign-out icon)
 
-Every row is `navItem()` (32px); the nav scrolls on its own (`min-h-0 flex-1`), so the
-footer never covers it. In the rail every row keeps a label for screen readers. Tour targets keep their IDs: `nav-home`, `nav-events`, `nav-settings`,
+Every row is `navItem()` (32px; 28px on screens 820px tall or less, the `short:` variant, with
+tighter section gaps, so a 1366×768 laptop shows the whole nav with an event open); the nav
+scrolls on its own (`min-h-0 flex-1`), so the footer never covers it. In the rail every row keeps a label for screen readers. Tour targets keep their IDs: `nav-home`, `nav-events`, `nav-settings`,
 `nav-reports`, `nav-helpcenter`, `tab-<section>`.
 
 **Page header.** Every top-level page opens with `PageHero`: 24px semibold title,
@@ -97,6 +100,22 @@ Every typed value goes through `fitSlot`, like dragging. The paper stays literal
 (`bg-[#ffffff]`) in dark mode: it represents the print.
 
 ---
+
+## Spacing
+
+One rhythm, in 4px steps:
+
+| Where | Value |
+|---|---|
+| Inside a page card | 16px (`p-4`, the `cardClass` padding) |
+| Between cards, in stacks and grids | 16px (`space-y-4`, `gap-4`, `mt-4`) |
+| Between headed sections on Home | 24px (`space-y-6`) |
+| A tile inside a card (list item, option, question) | 12px (`p-3`) |
+| Rows inside a card | 12px vertical (`py-3`), 16px from the card edge (`px-4`) |
+| Dialogs and empty states | 24px (`p-6`) |
+
+Cards line up with each other and with the page header's left edge; don't add one-off
+padding to make a card feel important — use hierarchy instead.
 
 ## Tokens (`components/dashboard/tokens.js`, shared by the dashboard and Events)
 

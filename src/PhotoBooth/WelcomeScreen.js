@@ -13,8 +13,15 @@ import { boothTheme, BoothButton, BoothSpinner, TYPE, panelStyle } from "../comp
 /**
  * WelcomeScreen
  */
-export default function WelcomeScreen({ eventConfig = {}, event = null, onNext }) {
-  const { isUnsupported } = useLayout();
+// cameraBackdrop: set by the dashboard's Live Preview, which draws the live
+// camera itself behind this screen; the camera background is then left
+// transparent instead of opening a camera here.
+export default function WelcomeScreen({ eventConfig = {}, event = null, onNext, cameraBackdrop = false }) {
+  const { isUnsupported, vw, vh } = useLayout();
+  // Size caps below are for a 1080-pixel-tall screen. A 2K or 4K display (at
+  // 100% Windows scaling) scales them up, so the logo and button keep their
+  // share of the screen; 1080p and 1080×1920 portrait are unchanged.
+  const k = Math.max(1, Math.min(vw || 1080, vh || 1080) / 1080);
   const videoRef = useRef(null);
   const liveCamRef = useRef(null);
   const mountedRef = useRef(true);
@@ -40,16 +47,16 @@ export default function WelcomeScreen({ eventConfig = {}, event = null, onNext }
   // webcam only if that live view is unavailable.
   const [globalCameraSource, setGlobalCameraSource] = useState(null);
   useEffect(() => {
-    if (backgroundType !== "camera") return;
+    if (backgroundType !== "camera" || cameraBackdrop) return;
     (async () => {
       try {
         const s = await (window.api ?? window.electron)?.getSettings?.();
         if (mountedRef.current) setGlobalCameraSource(s?.cameraSource ?? null);
       } catch { }
     })();
-  }, [backgroundType, event?.settings?.cameraSource]);
+  }, [backgroundType, event?.settings?.cameraSource, cameraBackdrop]);
 
-  const useUsbBackground = backgroundType === "camera"
+  const useUsbBackground = backgroundType === "camera" && !cameraBackdrop
     && isUsbLiveViewSupported()
     // This booth's own setting first; an event's copy can be older.
     && (globalCameraSource ?? event?.settings?.cameraSource) === "usb";
@@ -58,7 +65,7 @@ export default function WelcomeScreen({ eventConfig = {}, event = null, onNext }
   const showUsbBackground = useUsbBackground && !usbLive.failed;
 
   useEffect(() => {
-    if (backgroundType !== "camera" || showUsbBackground) return;
+    if (backgroundType !== "camera" || showUsbBackground || cameraBackdrop) return;
     let stream = null;
     (async () => {
       try {
@@ -73,7 +80,7 @@ export default function WelcomeScreen({ eventConfig = {}, event = null, onNext }
       }
     })();
     return () => { stream?.getTracks().forEach((t) => t.stop()); };
-  }, [backgroundType, showUsbBackground]);
+  }, [backgroundType, showUsbBackground, cameraBackdrop]);
 
   const videoSrc = useMemo(() => normalizeToFileUrl(rawVideoSrc), [rawVideoSrc]);
   const logo = useMemo(() => normalizeToFileUrl(rawLogo), [rawLogo]);
@@ -156,18 +163,18 @@ export default function WelcomeScreen({ eventConfig = {}, event = null, onNext }
           src={selectedLogo}
           alt="Logo"
           className="object-contain mb-8"
-          style={{ maxHeight: `${Math.round(250 * logoScale)}px`, maxWidth: '100%' }}
+          style={{ maxHeight: `${Math.round(250 * logoScale * k)}px`, maxWidth: '100%' }}
         />
       ) : (
         <>
           <h1
             className="font-bold leading-tight"
-            style={{ fontFamily: headerFont, color: headerFontColor, fontSize: 'clamp(28px, 7vw, 100px)' }}
+            style={{ fontFamily: headerFont, color: headerFontColor, fontSize: `clamp(28px, 7vw, ${Math.round(100 * k)}px)` }}
           >
             <span className="italic font-bold">{eventName}</span>
           </h1>
           {tagline && (
-            <p className="mt-4 opacity-80" style={{ color: generalFontColor, fontSize: 'clamp(14px, 2.2vw, 32px)' }}>
+            <p className="mt-4 opacity-80" style={{ color: generalFontColor, fontSize: `clamp(14px, 2.2vw, ${Math.round(32 * k)}px)` }}>
               {tagline}
             </p>
           )}
@@ -187,9 +194,9 @@ export default function WelcomeScreen({ eventConfig = {}, event = null, onNext }
           transition={{ delay: prefersReducedMotion ? 0 : 0.4 }}
           aria-label={startButtonText || "Tap to Start"}
           style={{
-            marginTop: "clamp(28px, 5vh, 56px)",
-            padding: "clamp(16px, 2.4vh, 32px) clamp(48px, 7vw, 96px)",
-            fontSize: "clamp(20px, 2.8vh, 40px)",
+            marginTop: `clamp(28px, 5vh, ${Math.round(56 * k)}px)`,
+            padding: `clamp(16px, 2.4vh, ${Math.round(32 * k)}px) clamp(48px, 7vw, ${Math.round(96 * k)}px)`,
+            fontSize: `clamp(20px, 2.8vh, ${Math.round(40 * k)}px)`,
             letterSpacing: "0.01em",
           }}
         >
@@ -199,7 +206,7 @@ export default function WelcomeScreen({ eventConfig = {}, event = null, onNext }
     </motion.div>
   );
 
-  const liveCameraBackground = backgroundType !== "camera" ? null : showUsbBackground ? (
+  const liveCameraBackground = backgroundType !== "camera" || cameraBackdrop ? null : showUsbBackground ? (
     <canvas
       ref={liveCanvasRef}
       className="absolute inset-0 w-full h-full object-cover pointer-events-none -scale-x-100"
@@ -229,13 +236,13 @@ export default function WelcomeScreen({ eventConfig = {}, event = null, onNext }
     return (
       <div
         className="relative w-full h-screen flex items-center justify-center"
-        style={{ backgroundColor: bgColor, fontFamily: generalFont, color: generalFontColor }}
+        style={{ backgroundColor: backgroundType === "camera" && cameraBackdrop ? "transparent" : bgColor, fontFamily: generalFont, color: generalFontColor }}
         onClick={handleBackgroundClick}
         role="button"
         tabIndex={0}
       >
         {liveCameraBackground}
-        {liveCameraBackground && <div className="absolute inset-0 bg-black/30 pointer-events-none" />}
+        {(liveCameraBackground || (backgroundType === "camera" && cameraBackdrop)) && <div className="absolute inset-0 bg-black/30 pointer-events-none" />}
         {centeredContent}
       </div>
     );

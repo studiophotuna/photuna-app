@@ -17,7 +17,7 @@ Designed for a Full HD monitor first. Window behaviour is set in effective pixel
 ## Structure (sign-in to editor)
 
 ```
-Sign-in / device limit  →  Home  →  Events  →  open event (Appearance … Preview & sharing)  →  Template Editor
+Sign-in / device limit  →  Home  →  Events  →  open event (Appearance … Sharing)  →  Template Editor
 ```
 
 ### Signed out: `AuthShell` (AuthGate.js, exported)
@@ -33,7 +33,7 @@ the logo expands it over the page. It never hides behind a ☰ button.
 
 1. Home, Events (with count)
 2. **The open event**: its name with a green dot, then its sections nested beneath:
-   Appearance · Templates · Frames · Tones · Colors · Session · Guest flow · Analytics · Preview & sharing.
+   Appearance · Templates · Frames · Tones · Colors · Session · Guest flow · Analytics · Sharing.
    Session is how a session runs (countdown, shots, retakes, timers, pricing); Guest flow is
    every guest screen in order, with consent, save destination and the survey set up there
    (`EVENT_SECTIONS`). With no event open, a dashed note says how to open one.

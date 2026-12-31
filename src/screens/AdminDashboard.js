@@ -28,6 +28,7 @@ import { useAuth } from "../context/AuthContext";
 import * as licensingApi from "../services/licensingApi";
 import { getDeviceIdentity, deviceTypeLabel, deviceDisplayName, takesSeat, isNativeApp } from "../platform/deviceIdentity";
 import { openCameraStream } from "../utils/camera";
+import BoothDisplayPreview, { PREVIEW_RESOLUTIONS, PREVIEW_ORIENTATIONS, useLivePreviewDisplay } from "../components/events/BoothDisplayPreview";
 import WebhooksSettings from "../components/settings/WebhooksSettings";
 import CashAcceptorSettings from "../components/settings/CashAcceptorSettings";
 import PrintsLeftSettings from "../components/settings/PrintsLeftSettings";
@@ -153,10 +154,6 @@ function loadGoogleFont(family) {
   });
 }
 
-// A robust fallback stack
-const FALLBACK_STACK =
-  "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif";
-
 const PAGE_TITLES = {
   home: "Dashboard",
   events: "Events",
@@ -245,8 +242,10 @@ const EVENT_SECTIONS = [
     icon: "M4 6h7m-7 6h11m-11 6h16M17 4l3 2-3 2" },
   { id: "analytics", label: "Analytics", description: "Sessions, guest answers and performance for this event.",
     icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" },
-  { id: "sharing", label: "Preview & sharing", description: "Walk through the booth and choose how guests get their photos.",
-    icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" },
+  // Was "Preview & sharing", promising a walk-through the page never had. To
+  // try the booth, Start booth (header, or Guest flow's "Try the booth").
+  { id: "sharing", label: "Sharing", description: "How guests get their photos, and the words on the last screen.",
+    icon: "M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" },
 ];
 
 const NAV_ICONS = {
@@ -1186,6 +1185,8 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   // Branding's "Live Camera" preview shows the USB camera's live view when it is the
   // photo source, and the webcam otherwise or if that live view is unavailable.
   const brandingUsbPreviewRef = useRef(null);
+  // Appearance → Live Preview: which booth display it shows (remembered on this PC).
+  const [livePreviewDisplay, setLivePreviewDisplay] = useLivePreviewDisplay();
   const brandingUsbPreviewEnabled = activeMain === "dashboard" && activeSub === "branding"
     && backgroundType === "camera" && cameraSource === "usb" && isUsbLiveViewSupported();
   const brandingUsbLive = useUsbLiveView(brandingUsbPreviewEnabled, brandingUsbPreviewRef);
@@ -3410,6 +3411,7 @@ This cannot be undone.`
     "boothIdentityName", "boothLocation", "operatorName",
   ];
 
+  const [settingsSavedAt, setSettingsSavedAt] = useState(null);
   const saveSettings = async () => {
     const rawSettings = {
       // CAMERA
@@ -3518,6 +3520,7 @@ This cannot be undone.`
     try { await window.electron?.saveAccountPreferences?.(accountPreferences); } catch {}
 
     notify(showToast, "Settings saved");
+    setSettingsSavedAt(new Date());
 
     // Mirror machine-level settings onto every event so PhotoBooth (which reads
     // event.settings) picks up this booth's camera/printer/storage config.
@@ -10870,8 +10873,8 @@ This cannot be undone.`
                   <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} grid grid-cols-2 lg:grid-cols-4 divide-slate-100 dark:divide-slate-800 lg:divide-x`}>
                     {[
                       { label: "Today", sessions: reportSessionsToday, revenue: reportRevenueToday },
-                      { label: "This week", sessions: reportSessionsThisWeek, revenue: reportRevenueThisWeek },
-                      { label: "This month", sessions: reportSessionsThisMonth, revenue: reportRevenueThisMonth },
+                      { label: "This week (from Sunday)", sessions: reportSessionsThisWeek, revenue: reportRevenueThisWeek },
+                      { label: "This month (from the 1st)", sessions: reportSessionsThisMonth, revenue: reportRevenueThisMonth },
                       { label: { today: "Today (range)", "7d": "Last 7 days", "30d": "Last 30 days" }[reportRange] || "All time", sessions: reportSessions.length, revenue: reportGross },
                     ].map(({ label, sessions, revenue }) => (
                       <div key={label} className="p-5">
@@ -10898,7 +10901,7 @@ This cannot be undone.`
                         { label: "Avg photos / session", value: reportAvgPhotosPerSession },
                         { label: "Peak hour", value: `${peakHour}:00` },
                         { label: "Rental sessions", value: reportRentalSessions, sub: "no revenue" },
-                        { label: "Business sessions", value: reportBusinessSessions, sub: "with payment" },
+                        { label: "Business sessions", value: reportBusinessSessions, sub: "from Business-mode events" },
                         { label: "Offline sessions", value: reportOfflineCount, sub: "saved locally" },
                         { label: "Avg duration", value: reportAvgDurationMin != null ? `${reportAvgDurationMin} min` : "—", sub: "per session" },
                       ].map(({ label, value, sub, tone }) => (
@@ -11236,6 +11239,15 @@ This cannot be undone.`
                     title="Booth Settings"
                     description="Camera, printing, storage and system setup for this booth."
                   >
+                    {/* Changes are kept on this PC as they are made; Save also syncs
+                        them to the account and copies camera, printer and storage
+                        into every event. Say so, beside the button. */}
+                    <span className="hidden max-w-[19rem] text-right text-xs leading-snug text-slate-500 dark:text-slate-400 lg:inline" role="status" aria-live="polite">
+                      {settingsSavedAt
+                        ? `Saved ${settingsSavedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. `
+                        : ""}
+                      Kept on this PC as you go. Save to sync and use these on every event.
+                    </span>
                     <button
                       type="button"
                       onClick={saveSettings}
@@ -11333,7 +11345,7 @@ This cannot be undone.`
                   <div className="space-y-4">
                     {activeSettingsTab === "camera" && (
                       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                        <div className={`xl:col-span-2 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
+                        <div className={`xl:col-span-3 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
                           <div className="flex items-center justify-between gap-3">
                             <div>
                               <div className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-slate-100">
@@ -11688,78 +11700,12 @@ This cannot be undone.`
                           </div>
                         </div>
 
-                        <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
-                          <div className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-slate-100">
-                            <span>Camera status</span>
-                            <span className={`inline-block h-2.5 w-2.5 rounded-full ${cameraOnline ? "bg-green-500" : "bg-red-500"}`} />
-                          </div>
-                          <div className="text-xs text-gray-500 dark:text-slate-400 mt-1">
-                            Current active device and capture preferences.
-                          </div>
-
-                          <div className="mt-4 space-y-3">
-                            <div className="flex items-center justify-between text-sm">
-                              <span className="text-gray-500 dark:text-slate-400">Connection</span>
-                              <span className={cameraOnline ? "text-green-600 font-medium" : "text-red-600 font-medium"}>
-                                {cameraOnline ? "Ready" : "Unavailable"}
-                              </span>
-                            </div>
-
-                            <div className="text-xs text-gray-500 dark:text-slate-400">
-                              {cameraStatusText}
-                            </div>
-
-                            <div className="pt-2 border-t border-gray-100 space-y-2 text-xs text-gray-600 dark:text-slate-400">
-                              <div className="flex justify-between gap-3">
-                                <span>Selected camera</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right truncate">
-                                  {cameraList.find((c) => c.id === selectedCameraId)?.label || selectedCameraId || "—"}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Resolution preset</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right">
-                                  {cameraResolution || "—"}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Facing mode</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right capitalize">
-                                  {facingMode || "—"}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Output size</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right">
-                                  {cameraWidth} × {cameraHeight}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Mirror</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right">
-                                  {mirrorCamera ? "Enabled" : "Disabled"}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Detected cameras</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right">
-                                  {cameraList.length}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
                       </div>
                     )}
 
                     {activeSettingsTab === "printing" && (
                       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                        <div className={`xl:col-span-2 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
+                        <div className={`xl:col-span-3 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
                           <div className="flex items-center justify-between gap-3">
                             <div>
                               <div className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-slate-100">
@@ -11825,7 +11771,7 @@ This cannot be undone.`
                               </SettingSelect>
                             </SettingRow>
 
-                            <SettingRow label="Orientation" description="Portrait suits strips; landscape suits wide prints." htmlFor="set-orientation" disabled={usePrinterDefaults}>
+                            <SettingRow label="Orientation" description={`Portrait suits strips; landscape suits wide prints.${printerCapabilities?.orientation ? ` The printer driver reports ${String(printerCapabilities.orientation).toLowerCase()}.` : ""}`} htmlFor="set-orientation" disabled={usePrinterDefaults}>
                               {PRINT_ORIENTATION_OPTIONS.length <= 4 ? (
                                 <SettingSegmented label="Orientation" value={printOrientation} onChange={setPrintOrientation} options={PRINT_ORIENTATION_OPTIONS} disabled={usePrinterDefaults} />
                               ) : (
@@ -11882,65 +11828,6 @@ This cannot be undone.`
                           </div>
                         </div>
 
-                        <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
-                          <div className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-slate-100">
-                            <span>Printer status</span>
-                            <span className={`inline-block h-2.5 w-2.5 rounded-full ${printerOnline ? "bg-green-500" : "bg-red-500"}`} />
-                          </div>
-                          <div className="text-xs text-gray-500 dark:text-slate-400 mt-1">
-                            Quick health summary for the selected printer.
-                          </div>
-
-                          <div className="mt-4 space-y-3">
-                            <div className="flex items-center justify-between text-sm">
-                              <span className="text-gray-500 dark:text-slate-400">Connection</span>
-                              <span className={printerOnline ? "text-green-600 font-medium" : "text-red-600 font-medium"}>
-                                {printerOnline ? "Online" : "Offline"}
-                              </span>
-                            </div>
-
-                            <div className="text-xs text-gray-500 dark:text-slate-400">
-                              {printerStatusText}
-                            </div>
-
-                            <div className="pt-2 border-t border-gray-100 space-y-2 text-xs text-gray-600 dark:text-slate-400">
-                              <div className="flex justify-between gap-3">
-                                <span>Selected printer</span>
-                                <span className="text-gray-900 dark:text-slate-100 truncate text-right">
-                                  {selectedPrinter || "—"}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Driver orientation</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right">
-                                  {printerCapabilities?.orientation || "—"}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Current layout</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right">
-                                  {paperSize || "—"}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Color</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right capitalize">
-                                  {printColorMode}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Quality</span>
-                                <span className="text-gray-900 dark:text-slate-100 text-right capitalize">
-                                  {printQuality}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
 
                         {/* Auto-Cut Detection — DNP + HiTi */}
                         <div className={`xl:col-span-3 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
@@ -12091,7 +11978,7 @@ This cannot be undone.`
 
                     {activeSettingsTab === "storage" && (
                       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                        <div className={`xl:col-span-2 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
+                        <div className={`xl:col-span-3 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
                           <div className="flex items-center justify-between gap-3">
                             <div>
                               <div className="text-sm font-medium text-gray-900 dark:text-slate-100">Storage setup</div>
@@ -12116,6 +12003,19 @@ This cannot be undone.`
                             <SettingRow label="Storage path" description={storagePath || "No folder selected yet."}>
                               <SettingReadout>{storagePath ? "Set" : "—"}</SettingReadout>
                             </SettingRow>
+                            {/* Free space and write access, from the folder check (were in a side panel). */}
+                            {storagePath && storageInfo && ("freeSpace" in storageInfo || "writable" in storageInfo) && (
+                              <SettingRow
+                                label="Folder check"
+                                description={storageStatusText || "Whether the booth can save here, and the space left."}
+                              >
+                                <SettingReadout>
+                                  {"writable" in storageInfo ? (storageInfo.writable ? "Writable" : "Not writable") : ""}
+                                  {"writable" in storageInfo && "freeSpace" in storageInfo ? " · " : ""}
+                                  {"freeSpace" in storageInfo ? `${storageInfo.freeSpace} free` : ""}
+                                </SettingReadout>
+                              </SettingRow>
+                            )}
 
                             <SettingRow label="Auto cleanup" description="Delete captured sessions older than this. Frees disk space between events." htmlFor="set-cleanup">
                               <SettingSegmented
@@ -12144,63 +12044,6 @@ This cannot be undone.`
                           </div>
                         </div>
 
-                        <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
-                          <div className="text-sm font-medium text-gray-900 dark:text-slate-100">Storage status</div>
-                          <div className="text-xs text-gray-500 dark:text-slate-400 mt-1">
-                            Summary of the current save location and cleanup behavior.
-                          </div>
-
-                          <div className="mt-4 space-y-3">
-                            <div className="flex justify-between gap-3 text-sm">
-                              <span className="text-gray-500 dark:text-slate-400">Save location</span>
-                              <span className="text-gray-900 dark:text-slate-100 text-right truncate">
-                                {storagePath || "Not configured"}
-                              </span>
-                            </div>
-
-                            <div className="pt-2 border-t border-gray-100 space-y-2 text-xs text-gray-600 dark:text-slate-400">
-                              <div className="flex justify-between gap-3">
-                                <span>Auto cleanup</span>
-                                <span className="text-gray-900 dark:text-slate-100">
-                                  {Number(autoDeleteDays) === 0 ? "Disabled" : `${autoDeleteDays} days`}
-                                </span>
-                              </div>
-
-                              <div className="flex justify-between gap-3">
-                                <span>Folder selected</span>
-                                <span className="text-gray-900 dark:text-slate-100">
-                                  {storagePath ? "Yes" : "No"}
-                                </span>
-                              </div>
-
-                              {typeof storageStatusText !== "undefined" && (
-                                <div className="pt-2 border-t border-gray-100">
-                                  <div className="text-xs text-gray-500 dark:text-slate-400">{storageStatusText}</div>
-                                </div>
-                              )}
-
-                              {typeof storageInfo !== "undefined" && storageInfo && (
-                                <div className="space-y-2 pt-2 border-t border-gray-100">
-                                  {"writable" in storageInfo && (
-                                    <div className="flex justify-between gap-3">
-                                      <span>Writable</span>
-                                      <span className="text-gray-900 dark:text-slate-100">
-                                        {storageInfo.writable ? "Yes" : "No"}
-                                      </span>
-                                    </div>
-                                  )}
-
-                                  {"freeSpace" in storageInfo && (
-                                    <div className="flex justify-between gap-3">
-                                      <span>Free space</span>
-                                      <span className="text-gray-900 dark:text-slate-100">{storageInfo.freeSpace}</span>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
                       </div>
 
                     )}
@@ -12380,7 +12223,7 @@ This cannot be undone.`
 
                     {activeSettingsTab === "system" && (
                       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                        <div className={`xl:col-span-2 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
+                        <div className={`xl:col-span-3 ${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
                           <div>
                             <div className="text-sm font-medium text-gray-900">Startup & recovery</div>
                             <div className="text-xs text-gray-500 mt-1">
@@ -12441,49 +12284,12 @@ This cannot be undone.`
                                 Clear cache
                               </button>
                             </div>
-                          </div>
-                        </div>
-                        <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${SMALL_CARD_RADIUS} p-4`}>
-                          <div className="text-sm font-medium text-gray-900">System status</div>
-                          <div className="text-xs text-gray-500 mt-1">
-                            Current startup, recovery, and maintenance preferences.
-                          </div>
-
-                          <div className="mt-4 space-y-3">
-                            <div className="flex justify-between gap-3 text-sm">
-                              <span className="text-gray-500">Launch on startup</span>
-                              <span className="text-gray-900">
-                                {launchOnStartup ? "Enabled" : "Disabled"}
-                              </span>
-                            </div>
-
-                            <div className="flex justify-between gap-3 text-sm">
-                              <span className="text-gray-500">Auto-restart</span>
-                              <span className="text-gray-900">
-                                {autoRestart ? "Enabled" : "Disabled"}
-                              </span>
-                            </div>
-
-                            <div className="pt-2 border-t border-gray-100 space-y-2 text-xs text-gray-600">
-                              {typeof autoUpdateEnabled !== "undefined" && (
-                                <div className="flex justify-between gap-3">
-                                  <span>Auto update</span>
-                                  <span className="text-gray-900">
-                                    {autoUpdateEnabled ? "Enabled" : "Disabled"}
-                                  </span>
-                                </div>
-                              )}
-
-                              {typeof updateStatusText !== "undefined" && (
-                                <div className="pt-2 border-t border-gray-100">
-                                  <div className="text-xs text-gray-500">{updateStatusText}</div>
-                                </div>
-                              )}
-
-                              {typeof cacheStatusText !== "undefined" && (
-                                <div className="text-xs text-gray-500">{cacheStatusText}</div>
-                              )}
-                            </div>
+                            {/* Update and cache state (were in a side panel beside these buttons). */}
+                            {(updateStatusText || cacheStatusText) && (
+                              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                                {[updateStatusText, cacheStatusText].filter(Boolean).join(" · ")}
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -13187,7 +12993,11 @@ This cannot be undone.`
                                   backgroundMediaPath.mime?.startsWith('image/') ??
                                   name.endsWith('.gif'); // legacy fallback
 
-                                const isImage = isImageExt || isImageMime;
+                                // A saved background reloads without its file name or type, so
+                                // also read the URL, as the booth's welcome screen does.
+                                const plainSrc = String(src || '').split('#')[0].split('?')[0].toLowerCase();
+                                const isImageUrl = /\.(gif|jpe?g|png|webp|bmp|tiff?)$/.test(plainSrc) || /^data:image\/(?!svg)/.test(String(src || ''));
+                                const isImage = isImageExt || isImageMime || isImageUrl;
 
                                 return isImage ? (
                                   <img
@@ -13412,119 +13222,64 @@ This cannot be undone.`
 
                     </div>
 
-                      {/* Live Preview */}
+                      {/* Live Preview: the real welcome screen at a booth display's size */}
                       <div className={`${cardClass} xl:sticky xl:top-4`}>
-                        <CardHeading title="Live Preview" description="The welcome screen with these settings. Updates as you edit." />
-                        <div
-                          className="relative mt-3 aspect-video w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center text-center"
-                          style={{
-                            backgroundColor: bgColor,
-                            '--btn-bg': buttonBgColor,
-                            '--btn-hover': buttonHoverColor,
-                            '--btn-font': `'${buttonFont}', ${FALLBACK_STACK}`,
-                            '--btn-color': buttonFontColor,
-                          }}
-                        >
-                          {backgroundType === "camera" ? (
-                            <div className="absolute inset-0">
-                              {showBrandingUsbPreview ? (
-                                <canvas
-                                  ref={brandingUsbPreviewRef}
-                                  className="w-full h-full object-cover -scale-x-100"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                              <video
-                                ref={(el) => {
-                                  if (!el) return;
-                                  if (el.srcObject) return;
-                                  (async () => {
-                                    try {
-                                      const stream = await openCameraStream(
-                                        selectedCameraId ? { deviceId: { exact: selectedCameraId } } : true
-                                      );
-                                      if (el) el.srcObject = stream;
-                                    } catch (e) { console.warn("Preview camera failed:", e?.message); }
-                                  })();
-                                }}
-                                autoPlay muted playsInline
-                                className="w-full h-full object-cover -scale-x-100"
-                              />
-                              )}
-                              <div className="absolute inset-0 bg-black/30" />
-                            </div>
-                          ) : backgroundMediaPath ? (
-                            <div className="absolute inset-0">
-                              {(() => {
-                                const src = backgroundMediaPath.previewUrl ?? backgroundMediaPath.url;
-                                const name = backgroundMediaPath.name?.toLowerCase() ?? '';
-                                const mime = backgroundMediaPath.mime ?? '';
-                                const isImageMime = mime.startsWith('image/');
-                                const isImageExt = /\.(gif|jpe?g|png|webp|bmp|tiff?)$/.test(name);
-                                const isSvg = mime === 'image/svg+xml' || name.endsWith('.svg');
-                                const isImage = (isImageMime || isImageExt) && !isSvg;
-
-                                return isImage ? (
-                                  <img
-                                    src={src}
-                                    className="w-full h-full object-cover"
-                                    alt=""
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <video
-                                    src={src}
-                                    className="w-full h-full object-cover"
-                                    autoPlay
-                                    muted
-                                    loop
-                                    playsInline
-                                  />
-                                );
-                              })()}
-                            </div>
-                          ) : null}
-
-                          <div className="relative z-10 flex flex-col items-center gap-1">
-                            {logoPath ? (
-                              <img
-                                src={logoPath.previewUrl ?? logoPath.url}
-                                className="object-contain"
-                                style={{ height: `${Math.round(80 * logoSize / 100)}px`, maxWidth: '100%' }}
-                                alt="Logo"
-                              />
-                            ) : (
-                              <>
-                                <div
-                                  className="text-xl font-semibold"
-                                  style={{
-                                    color: headerFontColor,
-                                    fontFamily: `'${headerFont}', ${FALLBACK_STACK}`,
-                                  }}
-                                >
-                                  {boothName}
-                                </div>
-                                <div
-                                  className="text-sm"
-                                  style={{
-                                    color: generalFontColor,
-                                    fontFamily: `'${generalFont}', ${FALLBACK_STACK}`,
-                                  }}
-                                >
-                                  {boothSlogan}
-                                </div>
-                              </>
-                            )}
-                            {!startButtonHidden && (
-                              <button
-                                className="mt-4 px-8 py-3 text-base font-semibold rounded-full shadow-md transition-colors bg-[var(--btn-bg)] hover:bg-[var(--btn-hover)] text-[var(--btn-color)]"
-                                style={{ fontFamily: 'var(--btn-font)' }}
-                              >
-                                {startButtonText || "Tap to Start"}
-                              </button>
-                            )}
-                          </div>
+                        <CardHeading title="Live Preview" description="The real welcome screen at the size of the booth's display. Updates as you edit." />
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <SettingSegmented
+                            label="Display resolution"
+                            value={livePreviewDisplay.resolution}
+                            onChange={(v) => setLivePreviewDisplay({ resolution: v })}
+                            options={PREVIEW_RESOLUTIONS}
+                          />
+                          <SettingSegmented
+                            label="Display orientation"
+                            value={livePreviewDisplay.orientation}
+                            onChange={(v) => setLivePreviewDisplay({ orientation: v })}
+                            options={PREVIEW_ORIENTATIONS}
+                          />
                         </div>
+                        <div className="mt-3">
+                          <BoothDisplayPreview
+                            display={livePreviewDisplay}
+                            appearance={{
+                              headerFont, generalFont, headerFontColor, generalFontColor, bgColor,
+                              logoPath: logoPath ? (logoPath.previewUrl ?? logoPath.url) : null,
+                              logoSize,
+                              backgroundMediaPath: backgroundMediaPath ? (backgroundMediaPath.previewUrl ?? backgroundMediaPath.url) : null,
+                              backgroundMediaName: backgroundMediaPath?.name ?? null,
+                              backgroundMediaMime: backgroundMediaPath?.mime ?? null,
+                              backgroundType, boothName, boothSlogan,
+                              buttonBgColor, buttonHoverColor, buttonFont, buttonFontColor,
+                              startButtonHidden, startButtonText,
+                            }}
+                            backdrop={backgroundType === "camera" ? (
+                              showBrandingUsbPreview ? (
+                                <canvas ref={brandingUsbPreviewRef} className="w-full h-full object-cover -scale-x-100" aria-hidden="true" />
+                              ) : (
+                                <video
+                                  ref={(el) => {
+                                    if (!el) return;
+                                    if (el.srcObject) return;
+                                    (async () => {
+                                      try {
+                                        const stream = await openCameraStream(
+                                          selectedCameraId ? { deviceId: { exact: selectedCameraId } } : true
+                                        );
+                                        if (el) el.srcObject = stream;
+                                      } catch (e) { console.warn("Preview camera failed:", e?.message); }
+                                    })();
+                                  }}
+                                  autoPlay muted playsInline
+                                  className="w-full h-full object-cover -scale-x-100"
+                                />
+                              )
+                            ) : null}
+                          />
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          Windows display scaling changes the size: a 4K screen at 150% shows the booth like a 2K one.
+                        </p>
                       </div>
                     </div>
                   )}
@@ -13976,16 +13731,18 @@ This cannot be undone.`
                                 </div>
                               )}
 
-                              {/* Actions: Delete + Apply + Use event BG colors */}
-                              <div className="flex items-center gap-2">
+                              {/* Actions: delete the frame, and whether guests pick its background colour */}
+                              <div className="flex flex-wrap items-center gap-2">
                                 <button
                                   onClick={() => setDeleteTarget({ type: "frame", id: frame.id, name: frame.name })}
-                                  className="inline-flex items-center justify-center rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
+                                  // Deletes the frame itself, from every event (after a confirmation).
+                                  title="Removes this frame from the library and from every event"
+                                  className="inline-flex flex-shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
-                                  Delete
+                                  Delete from library
                                 </button>
 
-                                <label className="text-xs inline-flex items-center gap-2 text-gray-700 dark:text-slate-300">
+                                <label className="text-xs inline-flex items-center gap-2 text-gray-700 dark:text-slate-300" title="Guests choose the colour behind this frame from the colours applied on the Colors page">
                                   <input
                                     type="checkbox"
                                     checked={appliedF2}
@@ -14054,7 +13811,7 @@ This cannot be undone.`
                                       }
                                     }}
                                   />
-                                  Use event BG colors
+                                  Guests pick a background colour
                                 </label>
                               </div>
                             </div>
@@ -14190,7 +13947,7 @@ This cannot be undone.`
                       <div className="flex items-center justify-between">
                         <CardHeading
                           title="Tones"
-                          description="Tap a tone to offer it at this event. Create your own with sliders, or import a LUT (.cube) from Lightroom, Photoshop or DaVinci Resolve."
+                          description="Tap a tone to offer it at this event. With none on, guests can choose any built-in tone. Create your own with sliders, or import a LUT (.cube) from Lightroom, Photoshop or DaVinci Resolve."
                         />
                         <div className="flex flex-shrink-0 gap-2">
                           <button
@@ -14431,7 +14188,7 @@ This cannot be undone.`
                   {activeMain === "dashboard" && currentEvent && activeSub === "background color" && (
                     <div className={cardClass}>
                       <div className="flex items-center justify-between">
-                        <CardHeading title="Background Colors" description="Palettes you can attach to a frame on the Frames tab." />
+                        <CardHeading title="Background Colors" description="Colours guests can choose to show behind a frame. Apply them here, then turn on Guests pick a background colour on a frame in Frames." />
                         <button
                           onClick={() => setIsNewBgColorOpen(true)}
                           className={BTN_SECONDARY}
@@ -14957,6 +14714,8 @@ This cannot be undone.`
                         onRemove: handleRemoveStickerPack,
                       } : null}
                       onOpenSection={(id) => setActiveSub(id)}
+                      // The same checked start as the header button (templates, payment).
+                      onStartBooth={() => document.getElementById("btn-start-booth")?.click()}
                       autosave={autosaveEnabled}
                     >
                       {/* Consent, save destination and survey are set up here, under
@@ -15478,9 +15237,9 @@ This cannot be undone.`
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                         {[
                           { label: "Today", count: evDayCount, revenue: evDayRevenue },
-                          { label: "This Week", count: evWeekCount, revenue: evWeekRevenue },
-                          { label: "This Month", count: evMonthCount, revenue: evMonthRevenue },
-                          { label: "Year to Date", count: evYtdCount, revenue: evYtdRevenue },
+                          { label: "This week (from Sunday)", count: evWeekCount, revenue: evWeekRevenue },
+                          { label: "This month (from the 1st)", count: evMonthCount, revenue: evMonthRevenue },
+                          { label: "This year", count: evYtdCount, revenue: evYtdRevenue },
                         ].map(({ label, count, revenue }) => (
                           <div key={label} className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} ${SHADOW_SOFT} p-4`}>
                             <div className="text-xs font-medium text-gray-500 dark:text-slate-400 mb-2">{label}</div>

@@ -54,6 +54,7 @@ export default function GuestFlowPanel({
   timers,             // { enabled, values, defaults }
   stickers = null,    // { available, added, access, busyKey, onAdd, onRemove }; null hides stickers
   onOpenSection,      // (sectionId) => void
+  onStartBooth,       // () => void: Start booth, to try the flow for real
   autosave = false,   // the event saves itself; changes reach the booth without pressing Save
   children = null,    // step settings (consent, save destination, survey), under the list
 }) {
@@ -168,7 +169,7 @@ export default function GuestFlowPanel({
         </ol>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
           <span>{autosave ? "Changes save by themselves and apply the next time the booth starts." : "Changes apply to the booth after you save the event."}</span>
-          <button type="button" onClick={() => onOpenSection("sharing")} className={BTN_SM}>Walk through the booth</button>
+          {onStartBooth && <button type="button" onClick={onStartBooth} className={BTN_SM}>Try the booth</button>}
         </div>
       </section>
       {children}

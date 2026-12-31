@@ -389,7 +389,7 @@ export default function PrintPreviewScreen({
   /* ---------------------------- Language ---------------------------- */
   const langCode = currentEvent?.settings?.language ?? globalSettings?.language ?? "en";
   const i18n = resolveLocale(langCode);
-  // Operator wording from Preview & sharing → Delivery screen. Blank keeps the
+  // Operator wording from Sharing → Delivery screen. Blank keeps the
   // built-in, translated text.
   const customTitle = String(currentEvent?.sharing?.screenTitle ?? "").trim();
   const customMessage = String(currentEvent?.sharing?.screenMessage ?? "").trim();

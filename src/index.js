@@ -41,11 +41,18 @@ if (
   });
 }
 
+// The dashboard's Live Preview: the real welcome screen in an iframe sized to
+// a booth display. Nothing else of the app (sign-in, sync, demo data) loads.
+const isBoothPreview = new URLSearchParams(window.location.search).has("boothPreview");
+
 // Demo with example data. In development, open the dev server with ?demo.
 // The public demo (npm run build:demo, hosted at studiophotuna.com/live-demo)
 // is built with REACT_APP_PUBLIC_DEMO=1 and always opens it. Every other build
 // has neither, so this branch and the demo file are removed from it.
-if (process.env.REACT_APP_PUBLIC_DEMO === "1" ||
+if (isBoothPreview) {
+  const BoothScreenPreview = require("./screens/BoothScreenPreview").default;
+  ReactDOM.createRoot(document.getElementById("root")).render(<BoothScreenPreview />);
+} else if (process.env.REACT_APP_PUBLIC_DEMO === "1" ||
     (process.env.NODE_ENV === "development" && new URLSearchParams(window.location.search).has("demo"))) {
   const DemoMode = require("./dev/DemoMode").default;
   ReactDOM.createRoot(document.getElementById("root")).render(<DemoMode />);

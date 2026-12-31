@@ -55,6 +55,7 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
   const rawPlan = license?.plan ?? gating?.plan ?? null;
   const plan = normalizePlan(rawPlan);
   const ent = license?.entitlements ?? {};
+  const galleryOn = Boolean(gating?.galleryEnabled || gating?.galleryAddon || ent.galleryEnabled || ent.galleryAddon);
   const renewOrEnd = license?.expiresAt ?? gating?.expiresAt ?? null;
 
   const isActive = Boolean(license?.active || gating?.allow);
@@ -102,7 +103,9 @@ export default function SubscriptionSummary({ license, gating, prices, usage }) 
   const features = [
     { label: "Watermark",       value: watermark ? "On photos" : "Removed",                          included: !watermark },
     { label: "Priority support",value: prioritySupport ? "Included" : "Not included",                included: prioritySupport },
-    { label: "Online gallery",  value: (ent.galleryEnabled || ent.galleryAddon) ? "Enabled" : "Not active yet", included: Boolean(ent.galleryEnabled || ent.galleryAddon) },
+    // Same check as Sharing and the booth (gating or license), so this card
+    // never says "Not active" while the QR code is live.
+    { label: "Online gallery",  value: galleryOn ? "Enabled" : "Not active yet", included: galleryOn },
   ];
 
   const showSavingsHint = plan !== "yearly" && prices?.monthly?.amount && prices?.yearly?.annualAmount;

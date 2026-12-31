@@ -17,6 +17,7 @@ import {
   buildSignatureFrame,
   downloadSignatureOverlay,
 } from "../lib/signatureCollection";
+import { loadStickerCatalog, downloadStickerPack } from "../lib/stickerPacks";
 import { supabase } from "../services/supabase.js";
 import { useNavigate } from "react-router-dom";
 import { useLicense } from "../context/LicenseContext";
@@ -753,6 +754,8 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   const [sampleFormatFilter, setSampleFormatFilter] = useState("all");
   const [signatureCollectionFilter, setSignatureCollectionFilter] = useState("all"); // Maison / Edition / Atelier
   const [signatureBusyKey, setSignatureBusyKey] = useState(null); // design key while its overlay downloads
+  const [stickerBusyKey, setStickerBusyKey] = useState(null); // sticker pack key while it downloads
+  const [stickerCatalog, setStickerCatalog] = useState([]); // loaded when Guest flow opens
   const [billingCycle, setBillingCycle] = useState("yearly"); // "monthly" | "yearly"
   // Legacy alias so shared UI references still compile
   const accountSaving = profileSaving || passwordSaving || prefsSaving;
@@ -2173,6 +2176,53 @@ This cannot be undone.`
     });
   };
 
+
+  // ── Sticker packs (paid plans) ────────────────────────────────────────────
+  // Adding a pack downloads its stickers onto the event, so a booth has them
+  // offline; packs already added keep working after a subscription lapses.
+  useEffect(() => {
+    if (activeSub !== "flow" || stickerCatalog.length) return undefined;
+    let alive = true;
+    loadStickerCatalog().then((packs) => { if (alive) setStickerCatalog(packs); }).catch(() => {});
+    return () => { alive = false; };
+  }, [activeSub, stickerCatalog.length]);
+
+  const handleAddStickerPack = async (pack) => {
+    if (!currentEvent || stickerBusyKey) return;
+    if (!hasSignatureAccess(gating)) {
+      showToast("Sticker packs are included with Pro. Subscribe to add new packs.");
+      return;
+    }
+    setStickerBusyKey(pack.key);
+    try {
+      let downloaded;
+      try {
+        downloaded = await downloadStickerPack(supabase, pack);
+      } catch (err) {
+        showToast(
+          err?.code === "not_entitled"
+            ? "This sticker pack isn't available yet. Try again in a few minutes."
+            : "Couldn't download this sticker pack. Check your internet connection and try again."
+        );
+        return;
+      }
+      const evCopy = JSON.parse(JSON.stringify(currentEvent));
+      evCopy.stickerPacks = [...(evCopy.stickerPacks ?? []).filter((p) => p?.key !== pack.key), downloaded];
+      await persistAll({ nextEvents: events.map((e) => (e.id === evCopy.id ? evCopy : e)) });
+      showToast(guestFlow.stickers
+        ? `"${pack.name}" added to ${currentEvent.name}`
+        : `"${pack.name}" added. Switch on Stickers above and save the event to show it to guests.`);
+    } finally {
+      setStickerBusyKey(null);
+    }
+  };
+
+  const handleRemoveStickerPack = async (packKey) => {
+    if (!currentEvent || stickerBusyKey) return;
+    const evCopy = JSON.parse(JSON.stringify(currentEvent));
+    evCopy.stickerPacks = (evCopy.stickerPacks ?? []).filter((p) => p?.key !== packKey);
+    await persistAll({ nextEvents: events.map((e) => (e.id === evCopy.id ? evCopy : e)) });
+  };
 
   // ── Photo-lab printer cut-mode scan handler ───────────────────────────────
   const handleCutScan = async () => {
@@ -15235,6 +15285,14 @@ This cannot be undone.`
                       camera={{ shots: numberOfShots, countdown, retakes: retakeLimit }}
                       templatesCount={currentEvent?.appliedTemplates?.length ?? 0}
                       timers={{ enabled: timersEnabled, values: screenTimers, defaults: DEFAULT_SCREEN_TIMERS }}
+                      stickers={stickerCatalog.length ? {
+                        available: stickerCatalog,
+                        added: (currentEvent?.stickerPacks ?? []).map((p) => p?.key).filter(Boolean),
+                        access: hasSignatureAccess(gating),
+                        busyKey: stickerBusyKey,
+                        onAdd: handleAddStickerPack,
+                        onRemove: handleRemoveStickerPack,
+                      } : null}
                       onOpenSection={(id) => setActiveSub(id)}
                     />
                   )}

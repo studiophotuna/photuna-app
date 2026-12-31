@@ -8,7 +8,7 @@ import {
 } from "../components/booth/boothUi";
 import { normalizeToFileUrl } from "../utils/mediaUrl";
 import { gatewaySupportsCurrency } from "../lib/gatewayCurrencies";
-import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit } from "../services/cashAcceptor";
+import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit, markAcceptorWaiting } from "../services/cashAcceptor";
 import { registerOperatorAction } from "../services/operatorActions";
 import { reportStuckPayment, clearPaymentAlert, STUCK_PAYMENT_MS } from "../services/paymentAlerts";
 
@@ -558,6 +558,10 @@ export default function PaymentScreen({
   // payment as paid. Guests never see a button for it.
   const cashCreditRef = useRef(cashCredit);
   cashCreditRef.current = cashCredit;
+  useEffect(() => {
+    if (!acceptorActive || paymentConfirmed) return undefined;
+    return markAcceptorWaiting();
+  }, [acceptorActive, paymentConfirmed]);
   useEffect(() => {
     if (!acceptorActive || paymentConfirmed) return undefined;
     return registerOperatorAction({

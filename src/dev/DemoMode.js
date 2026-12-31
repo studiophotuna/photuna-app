@@ -13,6 +13,8 @@ import { LicenseCtx } from "../context/LicenseContext";
 import AdminDashboard, { DEFAULT_SCREEN_TIMERS } from "../screens/AdminDashboard";
 import lazyWithRetry from "../utils/lazyWithRetry";
 import { installDemoCamera, makeDemoBoothApi } from "./demoBooth";
+import DemoCashAcceptor, { installDemoCashAcceptor } from "./DemoCashAcceptor";
+import { STICKER_PACKS } from "../data/stickerPacks.generated";
 import supabase from "../services/supabase";
 import { SIGNATURE_DESIGNS, buildSignatureTemplate, buildSignatureFrame, signatureFrames, signatureTemplateId } from "../lib/signatureCollection";
 import demoLogo from "./demo-assets/logo-dark.png";
@@ -31,6 +33,7 @@ window.fetch = (url, opts) => {
   if (sig && sigDir) return realFetch(`${sigDir}/${sig[1]}`);
   // Otherwise the demo's own half-resolution copies (see SIGNATURE_DEMO_URLS).
   if (sig && SIGNATURE_DEMO_URLS[sig[1]]) return realFetch(SIGNATURE_DEMO_URLS[sig[1]]);
+  if (sig && STICKER_DEMO_URLS[sig[1]]) return realFetch(STICKER_DEMO_URLS[sig[1]]);
   console.warn("[demo] blocked server request:", String(url).replace(/^https?:\/\/[^/]+/, "").slice(0, 120));
   return Promise.reject(new TypeError("Demo mode: no server"));
 };
@@ -56,6 +59,22 @@ const signatureFiles = require.context("./signature-demo", false, /\.png$/);
 const SIGNATURE_DEMO_URLS = Object.fromEntries(
   signatureFiles.keys().map((k) => [k.replace("./", ""), absoluteUrl(signatureFiles(k))])
 );
+// Sticker packs, at demo size (scripts/generate-sticker-packs.js writes them).
+// The Corporate event has every pack added and its Stickers step on.
+const stickerFiles = require.context("./sticker-demo", false, /\.png$/);
+const STICKER_DEMO_URLS = Object.fromEntries(
+  stickerFiles.keys().map((k) => [k.replace("./", ""), absoluteUrl(stickerFiles(k))])
+);
+const DEMO_STICKER_PACKS = STICKER_PACKS
+  .map((p) => ({
+    key: p.key,
+    name: p.name,
+    stickers: p.stickers
+      .map((s) => ({ key: s.key, name: s.name, width: s.width, height: s.height, src: STICKER_DEMO_URLS[`${s.key}.png`], thumb: s.thumbnailDataUrl }))
+      .filter((s) => s.src),
+  }))
+  .filter((p) => p.stickers.length);
+
 const SIG_TEMPLATES = SIGNATURE_DESIGNS.map(buildSignatureTemplate);
 // Every style of every design, tagged with its design so events can pick them.
 const SIG_FRAMES = SIGNATURE_DESIGNS
@@ -94,9 +113,15 @@ const store = {
           // Online QR payment by default, with a dummy QR (demoBooth.js). ?gateway= (empty)
           // leaves cash only; ?gateway=stripe&cash=0 reproduces a gateway that can't take PHP.
           activeProvider: new URLSearchParams(window.location.search).get("gateway") ?? "paymongo",
-          payment: { providers: { cash: new URLSearchParams(window.location.search).get("cash") !== "0" }, cashMode: "manual" },
+          // Cash goes through an on-screen coin and bill acceptor (DemoCashAcceptor),
+          // as on a booth with one installed. ?cashmode=manual shows attendant cash.
+          payment: {
+            providers: { cash: new URLSearchParams(window.location.search).get("cash") !== "0" },
+            cashMode: new URLSearchParams(window.location.search).get("cashmode") === "manual" ? "manual" : "hardware",
+          },
           pricing: { model: "perSession", pricePerSession: 150, additionalPrintPrice: 50, currency: "PHP" },
         },
+        ...(DEMO_STICKER_PACKS.length ? { guestFlow: { stickers: true } } : {}),
         guestExperience: {
           ...DEFAULT_GUEST_EXPERIENCE,
           survey: {
@@ -109,7 +134,7 @@ const store = {
           },
         },
       },
-      appliedTemplates: sigTemplates(CORPORATE_DESIGNS), appliedFrames: sigFrames(CORPORATE_DESIGNS) },
+      appliedTemplates: sigTemplates(CORPORATE_DESIGNS), appliedFrames: sigFrames(CORPORATE_DESIGNS), stickerPacks: DEMO_STICKER_PACKS },
     { id: "demo-2", name: "Santos–Reyes Wedding", date: iso(-1), created: iso(-20), sessions: mkSessions(42, 1),
       settings: { appMode: "rental" }, appliedTemplates: sigTemplates(WEDDING_DESIGNS), appliedFrames: sigFrames(WEDDING_DESIGNS) },
     { id: "demo-3", name: "Dela Cruz Debut", date: iso(21), created: iso(-5), sessions: [], settings: {}, appliedTemplates: [], appliedFrames: [] },
@@ -187,6 +212,8 @@ window.api = boothApi;
 // "no event open" answer for the current event.
 boothApi.__keys.filter((k) => k !== "getCurrentEventId").forEach((k) => { bridge[k] = boothApi[k]; });
 installDemoCamera();
+// A coin and bill acceptor set up on this pretend booth (DemoCashAcceptor).
+installDemoCashAcceptor();
 
 const user = { id: "demo-user", email: "demo@studiophotuna.local", user_metadata: { full_name: "Demo Studio" } };
 const auth = {
@@ -305,6 +332,7 @@ export default function DemoMode() {
           <React.Suspense fallback={<div className="fixed inset-0 bg-black" />}>
             <PhotoBooth frames={store.frames} initialEvent={boothEvent} onShortcut={() => {}} onExit={() => setBoothEvent(null)} />
             <ExitBoothButton onExit={() => setBoothEvent(null)} />
+            <DemoCashAcceptor />
           </React.Suspense>
         ) : (
           <HashRouter>

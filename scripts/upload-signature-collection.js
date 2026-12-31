@@ -16,6 +16,9 @@
 // design's storagePath and sourceFile come from the generated data file, so
 // run the generator first.
 //
+// Sticker packs instead:
+//   node scripts/upload-signature-collection.js --stickers "C:\path\to\Stickers"
+//
 // Add --check-only to skip the upload. The secret key is read from the
 // environment only and never printed or stored.
 
@@ -60,6 +63,22 @@ async function upload(admin, srcDir) {
     console.log(`  uploaded ${fr.storagePath} (${Math.round(body.length / 1024)} KB)`);
   }
   console.log(`Uploaded ${files.length} frames for ${designs.length} designs.`);
+}
+
+// Sticker packs (scripts/generate-sticker-packs.js) live in the same bucket
+// under stickers/, so the same paid-plan rule covers them.
+async function uploadStickers(admin, stickerDir) {
+  const text = fs.readFileSync(path.join(__dirname, "..", "src", "data", "stickerPacks.generated.js"), "utf8");
+  const packs = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
+  const stickers = packs.flatMap((p) => p.stickers);
+  if (!stickers.length) throw new Error("No sticker packs in the generated data file. Run generate-sticker-packs.js first.");
+  for (const s of stickers) {
+    const body = fs.readFileSync(path.join(stickerDir, s.sourceFile));
+    const { error } = await admin.storage.from(BUCKET).upload(s.storagePath, body, { contentType: "image/png", upsert: true });
+    if (error) throw new Error(`upload ${s.storagePath}: ${error.message}`);
+    console.log(`  uploaded ${s.storagePath} (${Math.round(body.length / 1024)} KB)`);
+  }
+  console.log(`Uploaded ${stickers.length} stickers in ${packs.length} packs.`);
 }
 
 async function makeUser(admin, anonKey, label, license) {
@@ -131,7 +150,12 @@ async function check(admin, anonKey) {
   const admin = createClient(SUPABASE_URL, SECRET, { auth: { persistSession: false, autoRefreshToken: false } });
 
   const checkOnly = process.argv.includes("--check-only");
-  if (!checkOnly) {
+  const stickerFlag = process.argv.indexOf("--stickers");
+  if (stickerFlag > 0) {
+    const stickerDir = process.argv[stickerFlag + 1];
+    if (!stickerDir) throw new Error("Pass the sticker packs folder after --stickers.");
+    await uploadStickers(admin, stickerDir);
+  } else if (!checkOnly) {
     const srcDir = process.argv.slice(2).find((a) => !a.startsWith("--"));
     if (!srcDir) throw new Error("Pass the collection source folder path.");
     await upload(admin, srcDir);

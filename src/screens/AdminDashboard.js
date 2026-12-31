@@ -29,6 +29,7 @@ import * as licensingApi from "../services/licensingApi";
 import { getDeviceIdentity, deviceTypeLabel, deviceDisplayName, takesSeat, isNativeApp } from "../platform/deviceIdentity";
 import { openCameraStream } from "../utils/camera";
 import { formatRetention } from "../utils/galleryRetention";
+import { expireEventGalleries, retryPendingEventGalleryCleanups } from "../services/eventGalleryCleanup";
 import BoothDisplayPreview, { PREVIEW_RESOLUTIONS, PREVIEW_ORIENTATIONS, useLivePreviewDisplay } from "../components/events/BoothDisplayPreview";
 import WebhooksSettings from "../components/settings/WebhooksSettings";
 import CashAcceptorSettings from "../components/settings/CashAcceptorSettings";
@@ -1188,6 +1189,16 @@ export default function AdminDashboard({ onLogout, onStartPhotobooth, jumpToUpda
   const brandingUsbPreviewRef = useRef(null);
   // Appearance → Live Preview: which booth display it shows (remembered on this PC).
   const [livePreviewDisplay, setLivePreviewDisplay] = useLivePreviewDisplay();
+
+  // Event deletes that could not reach the server (offline, or before the
+  // database update) take their galleries offline once it is reachable.
+  useEffect(() => {
+    if (!identity?.userId) return undefined;
+    retryPendingEventGalleryCleanups();
+    const onOnline = () => retryPendingEventGalleryCleanups();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [identity?.userId]);
   const brandingUsbPreviewEnabled = activeMain === "dashboard" && activeSub === "branding"
     && backgroundType === "camera" && cameraSource === "usb" && isUsbLiveViewSupported();
   const brandingUsbLive = useUsbLiveView(brandingUsbPreviewEnabled, brandingUsbPreviewRef);
@@ -15668,10 +15679,13 @@ This cannot be undone.`
                               setActiveMain("events");
                             }
 
-                            // Delete all Supabase storage objects and gallery rows for this event.
+                            // Take the event's guest galleries offline: they expire now and the
+                            // hourly cleanup deletes their files (migration 043). Every platform,
+                            // with the operator's own sign-in; queued and retried if offline.
                             // Fire-and-forget — don't block the UI on a network call.
-                            native?.cleanupEventStorage?.(deleteTarget.id)
-                              ?.catch((err) => console.warn("[AdminDashboard] event storage cleanup failed:", err));
+                            expireEventGalleries(deleteTarget.id).then((res) => {
+                              if (!res?.ok) console.warn("[AdminDashboard] event gallery cleanup queued:", res?.reason);
+                            });
 
                             showToast("Event deleted");
                           }

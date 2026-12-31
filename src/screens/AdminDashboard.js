@@ -37,10 +37,10 @@ import { buildReceiptHtml, loadLogoDataUrl, formatReceiptMoney, formatReceiptDat
 import SubscriptionSummary from "../components/subscription/SubscriptionSummary";
 import { createPortal } from "react-dom";
 import lazyWithRetry, { whenIdle } from "../utils/lazyWithRetry";
+import { sessionRevenue, eventSessionPrice } from "../utils/sessionRevenue";
 import { initSettingsSync, pullSettings, pushSettings, pushSettingsNow, recordSettingsDeletion, onSettingsSynced } from "../services/settingsSync.js";
 import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported, pauseUsbLiveView } from "../services/usbLiveView";
-import AnalyticsDashboard from "../components/AnalyticsDashboard";
 import DashboardSkeleton, {
   DASHBOARD_THEME_KEY,
   SIDEBAR_COLLAPSED_KEY,
@@ -3275,20 +3275,30 @@ This cannot be undone.`
   const [lastExportedLogPath, setLastExportedLogPath] = useState("");
   const [logsStatusText, setLogsStatusText] = useState("Ready to export logs");
 
+  // Logs live on the Windows booth; the web app and iPad have none to export.
+  const logsAvailable = typeof window !== "undefined" && !!(window.electron?.invoke || window.api?.invoke);
+
   const exportLogs = async () => {
+    if (!logsAvailable || logsLoading) return;
     setLogsLoading(true);
 
     try {
-      const logPath = await window.electron.invoke("log:export");
+      const logPath = await safeInvoke("log:export");
 
+      if (logPath && typeof logPath === "object" && logPath.ok === false) {
+        setLogsStatusText("Log export failed");
+        showToast(`Couldn't export logs: ${logPath.error || "unknown error"}`);
+        return;
+      }
       if (!logPath) {
         setLogsStatusText("Log export cancelled");
         return;
       }
 
-      setLastExportedLogPath(logPath);
+      const savedTo = typeof logPath === "string" ? logPath : "";
+      setLastExportedLogPath(savedTo);
       setLogsStatusText("Logs exported successfully");
-      showToast(`Logs exported: ${logPath}`);
+      showToast(savedTo ? `Logs exported: ${savedTo}` : "Logs exported");
     } catch (err) {
       console.error("exportLogs failed", err);
       setLogsStatusText("Log export failed");
@@ -3299,6 +3309,8 @@ This cannot be undone.`
   };
 
   const clearLogs = async () => {
+    if (!logsAvailable) return;
+    if (!window.confirm("Clear this booth's log? Export it first if support may need it.")) return;
     try {
       const result = await safeInvoke("log:clear");
       if (result?.ok === false) {
@@ -7962,6 +7974,11 @@ This cannot be undone.`
 
   const reportCurrency =
     reportEvents[0]?.settings?.business?.pricing?.currency ?? "PHP";
+  // Business events priced in other currencies: their revenue is added as if
+  // it were the same currency, so the page says so instead of hiding it.
+  const reportCurrencies = [...new Set(reportEvents
+    .filter((ev) => (ev.settings?.appMode ?? "business") !== "rental")
+    .map((ev) => ev.settings?.business?.pricing?.currency ?? "PHP"))];
 
   const reportSessions = reportEvents.flatMap(
     ev => ev.sessions ?? []
@@ -8033,22 +8050,10 @@ This cannot be undone.`
     } catch { return false; }
   };
 
-  function getEvPrice(ev) {
-    return ev?.settings?.business?.pricing?.pricePerSession ?? ev?.settings?.price ?? 0;
-  }
+  function getEvPrice(ev) { return eventSessionPrice(ev); }
 
-  // Returns actual revenue recorded in a session record.
-  // Business sessions written by the new recordSession carry sess.revenue.totalAmount.
-  // Rental sessions never have revenue — return 0.
-  // Older sessions without the revenue field fall back to the event's configured price.
-  function getSessionRevenue(sess, ev) {
-    if (sess?.appMode === "rental") return 0;
-    if (typeof sess?.revenue?.totalAmount === "number") return sess.revenue.totalAmount;
-    // Legacy session (no appMode field): use event price only for business events
-    const evMode = ev?.settings?.appMode ?? "business";
-    if (evMode === "rental") return 0;
-    return getEvPrice(ev);
-  }
+  // Money actually taken in a session (utils/sessionRevenue.js).
+  function getSessionRevenue(sess, ev) { return sessionRevenue(sess, ev); }
 
   function getSessionTax(sess) {
     return sess?.revenue?.taxAmount ?? 0;
@@ -8370,34 +8375,48 @@ This cannot be undone.`
 
   // Export helpers for Reports
   const exportReportCSV = () => {
-    const header = "Event,Date,Mode,Sessions,Completed,Abandoned,Photos,Revenue,Tax Collected,Additional Prints,Add-On Revenue,Completion Rate,Avg Photos/Session,Avg Duration (min)";
-    const rows = reportEventBreakdown.map(ev =>
-      `"${ev.name}","${ev.date}","${ev.mode}",${ev.sessions},${ev.completed},${ev.abandoned},${ev.photos},${ev.revenue},${ev.taxCollected},${ev.additionalPrints},${ev.additionalFeeTotal},${ev.rate}%,${ev.avgPhotos},${ev.avgDurationMin}`
-    );
+    // Every cell is quoted with its quotes doubled, so commas, quotes and line
+    // breaks in event names can't break the file. Text a spreadsheet would run
+    // as a formula (=, +, -, @ at the start) gets a leading apostrophe.
+    const cell = (v) => {
+      if (v == null || v === "") return "";
+      if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
+      let s = String(v);
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const line = (cells) => cells.map(cell).join(",");
+    const rangeLabel = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days" }[reportRange] || "All time";
+    const eventLabel = reportEventId === "all" ? "All events" : (events.find((ev) => ev.id === reportEventId)?.name ?? "");
 
-    // Report-level summary row
-    const summary = `"TOTAL","","",${reportSessions.length},${reportTotalCompleted},${reportSessions.length - reportTotalCompleted},${reportPhotos},${reportGross},${reportTotalTaxCollected},${reportTotalAdditionalPrints},${reportTotalAdditionalFee},${reportConversionRate}%,${reportAvgPhotosPerSession},${reportAvgDurationMin ?? "—"}`;
-
-    // Rental vs business breakdown
-    const modeRows = [
-      ``,
-      `"Mode Breakdown"`,
-      `"Rental Sessions",${reportRentalSessions}`,
-      `"Business Sessions",${reportBusinessSessions}`,
+    const rows = [
+      line(["Studio Photuna report", eventLabel, rangeLabel, `Currency: ${reportCurrencies.length > 1 ? `mixed (${reportCurrencies.join(", ")}), not converted` : reportCurrency}`, `Exported ${new Date().toLocaleString()}`]),
+      "",
+      line(["Event", "Date", "Mode", "Sessions", "Completed", "Abandoned", "Photos", "Revenue", "Tax Collected", "Additional Prints", "Add-On Revenue", "Completion Rate (%)", "Avg Photos/Session", "Avg Duration (min)"]),
+      ...reportEventBreakdown.map((ev) => line([
+        ev.name, ev.date, ev.mode, ev.sessions, ev.completed, ev.abandoned, ev.photos, ev.revenue,
+        ev.taxCollected, ev.additionalPrints, ev.additionalFeeTotal, ev.rate, ev.avgPhotos, ev.avgDurationMin,
+      ])),
+      line([
+        "TOTAL", "", "", reportSessions.length, reportTotalCompleted, reportSessions.length - reportTotalCompleted,
+        reportPhotos, reportGross, reportTotalTaxCollected, reportTotalAdditionalPrints, reportTotalAdditionalFee,
+        reportConversionRate, reportAvgPhotosPerSession, reportAvgDurationMin ?? "",
+      ]),
+      "",
+      line(["Mode Breakdown"]),
+      line(["Rental Sessions", reportRentalSessions]),
+      line(["Business Sessions", reportBusinessSessions]),
     ];
+    if (Object.keys(reportToneUsage).length > 0) {
+      rows.push("", line(["Tone Usage"]), ...Object.entries(reportToneUsage).sort((a, b) => b[1] - a[1]).map(([t, c]) => line([t, c])));
+    }
+    if (Object.keys(reportProviderBreakdown).length > 0) {
+      rows.push("", line(["Payment Provider Breakdown"]), ...Object.entries(reportProviderBreakdown).sort((a, b) => b[1] - a[1]).map(([p, c]) => line([p, c])));
+    }
 
-    // Tone usage
-    const toneRows = Object.entries(reportToneUsage).length > 0
-      ? [``, `"Tone Usage"`, ...Object.entries(reportToneUsage).sort((a,b) => b[1]-a[1]).map(([t,c]) => `"${t}",${c}`)]
-      : [];
-
-    // Provider breakdown
-    const provRows = Object.entries(reportProviderBreakdown).length > 0
-      ? [``, `"Payment Provider Breakdown"`, ...Object.entries(reportProviderBreakdown).sort((a,b) => b[1]-a[1]).map(([p,c]) => `"${p}",${c}`)]
-      : [];
-
-    const csv = [header, ...rows, summary, ...modeRows, ...toneRows, ...provRows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
+    // CRLF and a byte-order mark, so Excel opens it as UTF-8 (₱, accents).
+    const csv = "\uFEFF" + rows.join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -10787,6 +10806,12 @@ This cannot be undone.`
                     </button>
                   </PageHero>
 
+                  {reportCurrencies.length > 1 && (
+                    <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                      These events charge in {reportCurrencies.join(", ")}. Revenue totals add them together without converting, so pick one event to see its revenue on its own.
+                    </p>
+                  )}
+
                   {/* ===== Periods: one strip, read left to right ===== */}
                   <div className={`${SURFACE_BG} ${SURFACE_BORDER} ${CARD_RADIUS} grid grid-cols-2 lg:grid-cols-4 divide-slate-100 dark:divide-slate-800 lg:divide-x`}>
                     {[
@@ -12279,21 +12304,31 @@ This cannot be undone.`
                           <div>
                             <div className="text-sm font-medium text-gray-900 dark:text-slate-100">Audit & logs</div>
                             <div className="text-xs text-gray-500 dark:text-slate-400 mt-1">
-                              Export diagnostic logs for troubleshooting and maintenance.
+                              {logsAvailable
+                                ? "The booth keeps a log of what happened while it ran: camera, printer, payment and sync messages, warnings and errors. Export it to send to support."
+                                : "Logs are kept by the Windows booth app. Open Settings → Audit & Logs on the booth computer to export them."}
                             </div>
+                            {logsAvailable && (
+                              <div className="text-xs text-gray-500 dark:text-slate-400 mt-2">
+                                Before saving, the export removes payment keys, passwords, tokens, email addresses and images, and leaves out guest session details.
+                              </div>
+                            )}
                           </div>
 
                           <div className="mt-4 flex flex-wrap items-center gap-3">
                             <button
+                              type="button"
                               onClick={exportLogs}
-                              className={`${BTN_PRIMARY} text-sm px-4 py-2`}
+                              disabled={!logsAvailable || logsLoading}
+                              className={`${BTN_PRIMARY} text-sm px-4 py-2 disabled:opacity-50`}
                             >
-                              Export audit logs
+                              {logsLoading ? "Exporting…" : "Export logs…"}
                             </button>
                             <button
-                              onClick={typeof clearLogs === "function" ? clearLogs : undefined}
-                              disabled={typeof clearLogs !== "function"}
-                              className={`${BTN_GHOST} text-sm px-4 py-2`}
+                              type="button"
+                              onClick={clearLogs}
+                              disabled={!logsAvailable || logsLoading}
+                              className={`${BTN_GHOST} text-sm px-4 py-2 disabled:opacity-50`}
                             >
                               Clear logs
                             </button>
@@ -12316,7 +12351,7 @@ This cannot be undone.`
                             <div className="pt-2 border-t border-gray-100 space-y-2 text-xs text-gray-600 dark:text-slate-400">
                               <div className="flex justify-between gap-3">
                                 <span>Export available</span>
-                                <span className="text-gray-900 dark:text-slate-100">Yes</span>
+                                <span className="text-gray-900 dark:text-slate-100">{logsAvailable ? "Yes" : "On the Windows booth"}</span>
                               </div>
 
                               {typeof lastExportedLogPath !== "undefined" && (
@@ -15749,11 +15784,6 @@ This cannot be undone.`
                         </div>
                       )}
 
-                      {/* User Analytics Dashboard */}
-                      <div className="mt-8 border-t pt-8">
-                        <div className={`${SECTION_TITLE} mb-4`}>Account Analytics</div>
-                        <AnalyticsDashboard userId={identity.userId} />
-                      </div>
                     </div>
                   )}
                 </div>

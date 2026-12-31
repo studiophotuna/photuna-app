@@ -11,10 +11,12 @@ import { HashRouter } from "react-router-dom";
 import { AuthCtx } from "../context/AuthContext";
 import { LicenseCtx } from "../context/LicenseContext";
 import AdminDashboard, { DEFAULT_SCREEN_TIMERS } from "../screens/AdminDashboard";
-import PhotoBooth from "../screens/PhotoBooth";
+import lazyWithRetry from "../utils/lazyWithRetry";
 import { installDemoCamera, makeDemoBoothApi } from "./demoBooth";
+import DemoCashAcceptor, { installDemoCashAcceptor } from "./DemoCashAcceptor";
+import { STICKER_PACKS } from "../data/stickerPacks.generated";
 import supabase from "../services/supabase";
-import { SIGNATURE_DESIGNS, buildSignatureTemplate, buildSignatureFrame, signatureFrameId } from "../lib/signatureCollection";
+import { SIGNATURE_DESIGNS, buildSignatureTemplate, buildSignatureFrame, signatureFrames, signatureTemplateId } from "../lib/signatureCollection";
 import demoLogo from "./demo-assets/logo-dark.png";
 import demoWelcomeBackground from "./demo-assets/welcome-paper.jpg";
 import { DEFAULT_GUEST_EXPERIENCE, newSurveyQuestion } from "../utils/guestExperience";
@@ -26,11 +28,12 @@ window.fetch = (url, opts) => {
   if (!String(url).includes("supabase")) return realFetch(url, opts);
   // ?sigdir=/some/path serves Signature Collection downloads from a local
   // folder, so applying a design can be tried without the server.
-  const sig = String(url).match(/\/storage\/v1\/object\/(?:authenticated\/)?signature-frames\/v1\/[^/]+\/([^/?]+)/);
+  const sig = String(url).match(/\/storage\/v1\/object\/(?:authenticated\/)?signature-frames\/(?:[^/?]+\/)*([^/?]+)/);
   const sigDir = new URLSearchParams(window.location.search).get("sigdir");
   if (sig && sigDir) return realFetch(`${sigDir}/${sig[1]}`);
   // Otherwise the demo's own half-resolution copies (see SIGNATURE_DEMO_URLS).
   if (sig && SIGNATURE_DEMO_URLS[sig[1]]) return realFetch(SIGNATURE_DEMO_URLS[sig[1]]);
+  if (sig && STICKER_DEMO_URLS[sig[1]]) return realFetch(STICKER_DEMO_URLS[sig[1]]);
   console.warn("[demo] blocked server request:", String(url).replace(/^https?:\/\/[^/]+/, "").slice(0, 120));
   return Promise.reject(new TypeError("Demo mode: no server"));
 };
@@ -50,19 +53,37 @@ const absoluteUrl = (u) => new URL(u, window.location.href).href;
 
 // The Signature Collection, at half resolution: sharp on screen, not print
 // quality, so the public demo does not give the paid files away. Copies live in
-// ./signature-demo (made from the collection's 2x6/4x6/6x2/6x4 folders).
+// ./signature-demo, written by scripts/generate-signature-collection.js and
+// named after each design's key.
 const signatureFiles = require.context("./signature-demo", false, /\.png$/);
 const SIGNATURE_DEMO_URLS = Object.fromEntries(
   signatureFiles.keys().map((k) => [k.replace("./", ""), absoluteUrl(signatureFiles(k))])
 );
+// Sticker packs, at demo size (scripts/generate-sticker-packs.js writes them).
+// The Corporate event has every pack added and its Stickers step on.
+const stickerFiles = require.context("./sticker-demo", false, /\.png$/);
+const STICKER_DEMO_URLS = Object.fromEntries(
+  stickerFiles.keys().map((k) => [k.replace("./", ""), absoluteUrl(stickerFiles(k))])
+);
+const DEMO_STICKER_PACKS = STICKER_PACKS
+  .map((p) => ({
+    key: p.key,
+    name: p.name,
+    stickers: p.stickers
+      .map((s) => ({ key: s.key, name: s.name, width: s.width, height: s.height, src: STICKER_DEMO_URLS[`${s.key}.png`], thumb: s.thumbnailDataUrl }))
+      .filter((s) => s.src),
+  }))
+  .filter((p) => p.stickers.length);
+
 const SIG_TEMPLATES = SIGNATURE_DESIGNS.map(buildSignatureTemplate);
+// Every style of every design, tagged with its design so events can pick them.
 const SIG_FRAMES = SIGNATURE_DESIGNS
-  .map((d) => buildSignatureFrame(d, SIGNATURE_DEMO_URLS[d.storagePath.split("/").pop()]))
+  .flatMap((d) => signatureFrames(d).map((fr) => ({ ...buildSignatureFrame(d, SIGNATURE_DEMO_URLS[fr.storagePath.split("/").pop()], fr), designKey: d.key })))
   .filter((fr) => Object.values(fr.previews)[0]?.originalDataUrl);
-const sigTemplates = (keys) => SIG_TEMPLATES.filter((t) => keys.some((k) => t.id === `sig-${k}`));
-const sigFrames = (keys) => SIG_FRAMES.filter((fr) => keys.some((k) => fr.id === signatureFrameId({ key: k })));
-const CORPORATE_DESIGNS = ["65-slate", "56-classic", "70-elegance", "59-midnight", "53-disco", "67-holiday"];
-const WEDDING_DESIGNS = ["52-vows", "57-merlot", "70-elegance", "64-bow"];
+const sigTemplates = (keys) => SIG_TEMPLATES.filter((t) => keys.some((k) => t.id === signatureTemplateId({ key: k })));
+const sigFrames = (keys) => SIG_FRAMES.filter((fr) => keys.includes(fr.designKey)).map(({ designKey, ...fr }) => fr);
+const CORPORATE_DESIGNS = ["edition-onyx", "maison-chrome", "edition-alloy", "edition-noir", "edition-corvus", "atelier-studio-photuna-2x6-4"];
+const WEDDING_DESIGNS = ["maison-ecru", "edition-perla", "edition-plume", "edition-fleur"];
 
 const now = Date.now();
 const day = 86400000;
@@ -92,9 +113,15 @@ const store = {
           // Online QR payment by default, with a dummy QR (demoBooth.js). ?gateway= (empty)
           // leaves cash only; ?gateway=stripe&cash=0 reproduces a gateway that can't take PHP.
           activeProvider: new URLSearchParams(window.location.search).get("gateway") ?? "paymongo",
-          payment: { providers: { cash: new URLSearchParams(window.location.search).get("cash") !== "0" }, cashMode: "manual" },
+          // Cash goes through an on-screen coin and bill acceptor (DemoCashAcceptor),
+          // as on a booth with one installed. ?cashmode=manual shows attendant cash.
+          payment: {
+            providers: { cash: new URLSearchParams(window.location.search).get("cash") !== "0" },
+            cashMode: new URLSearchParams(window.location.search).get("cashmode") === "manual" ? "manual" : "hardware",
+          },
           pricing: { model: "perSession", pricePerSession: 150, additionalPrintPrice: 50, currency: "PHP" },
         },
+        ...(DEMO_STICKER_PACKS.length ? { guestFlow: { stickers: true } } : {}),
         guestExperience: {
           ...DEFAULT_GUEST_EXPERIENCE,
           survey: {
@@ -107,14 +134,14 @@ const store = {
           },
         },
       },
-      appliedTemplates: sigTemplates(CORPORATE_DESIGNS), appliedFrames: sigFrames(CORPORATE_DESIGNS) },
+      appliedTemplates: sigTemplates(CORPORATE_DESIGNS), appliedFrames: sigFrames(CORPORATE_DESIGNS), stickerPacks: DEMO_STICKER_PACKS },
     { id: "demo-2", name: "Santos–Reyes Wedding", date: iso(-1), created: iso(-20), sessions: mkSessions(42, 1),
       settings: { appMode: "rental" }, appliedTemplates: sigTemplates(WEDDING_DESIGNS), appliedFrames: sigFrames(WEDDING_DESIGNS) },
     { id: "demo-3", name: "Dela Cruz Debut", date: iso(21), created: iso(-5), sessions: [], settings: {}, appliedTemplates: [], appliedFrames: [] },
     { id: "demo-4", name: "BGC Pop-up Market", date: iso(-35), created: iso(-50), sessions: mkSessions(9, 2), settings: {}, appliedTemplates: [], appliedFrames: [] },
   ],
   templates: SIG_TEMPLATES,
-  frames: SIG_FRAMES,
+  frames: SIG_FRAMES.map(({ designKey, ...fr }) => fr),
   tones: [],
   palettes: [],
 };
@@ -185,6 +212,8 @@ window.api = boothApi;
 // "no event open" answer for the current event.
 boothApi.__keys.filter((k) => k !== "getCurrentEventId").forEach((k) => { bridge[k] = boothApi[k]; });
 installDemoCamera();
+// A coin and bill acceptor set up on this pretend booth (DemoCashAcceptor).
+installDemoCashAcceptor();
 
 const user = { id: "demo-user", email: "demo@studiophotuna.local", user_metadata: { full_name: "Demo Studio" } };
 const auth = {
@@ -282,19 +311,29 @@ function ExitBoothButton({ onExit }) {
   );
 }
 
+// The booth is its own chunk, as in the real app.
+const PhotoBooth = lazyWithRetry(() => import("../screens/PhotoBooth"));
+
 export default function DemoMode() {
   // The event the booth is running, or null for the dashboard.
   const [boothEvent, setBoothEvent] = useState(null);
   const [phone] = useState(isPhoneDevice);
+  // The demo never renders App.js, so it lifts the startup animation itself.
+  React.useEffect(() => {
+    try { window.__photunaStartup?.ready(phone); } catch { }
+    const t = setTimeout(() => PhotoBooth.preload(), 3000);
+    return () => clearTimeout(t);
+  }, [phone]);
   if (phone) return <PhoneNotice />;
   return (
     <AuthCtx.Provider value={auth}>
       <LicenseCtx.Provider value={license}>
         {boothEvent ? (
-          <>
+          <React.Suspense fallback={<div className="fixed inset-0 bg-black" />}>
             <PhotoBooth frames={store.frames} initialEvent={boothEvent} onShortcut={() => {}} onExit={() => setBoothEvent(null)} />
             <ExitBoothButton onExit={() => setBoothEvent(null)} />
-          </>
+            <DemoCashAcceptor />
+          </React.Suspense>
         ) : (
           <HashRouter>
             <AdminDashboard onLogout={auth.logout} onStartPhotobooth={(ev) => setBoothEvent(ev)} />

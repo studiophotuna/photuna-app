@@ -12,7 +12,7 @@ import { templateDesignOverlay, mergeOverlays } from "../lib/templateDesign";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, logoOnEveryScreen } from "../components/booth/boothUi";
 import OperatorPinPad from "../components/booth/OperatorPinPad";
 import { getOperatorPinHash } from "../utils/operatorPin";
-import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit } from "../services/cashAcceptor";
+import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit, markAcceptorWaiting } from "../services/cashAcceptor";
 import { registerOperatorAction } from "../services/operatorActions";
 import { reportStuckPayment, clearPaymentAlert, STUCK_PAYMENT_MS } from "../services/paymentAlerts";
 
@@ -1889,6 +1889,11 @@ export default function FrameFilterScreen({
   // operator options (operator password). Guests never see a button.
   const acceptorCreditRef = useRef(acceptorCredit);
   acceptorCreditRef.current = acceptorCredit;
+  // Extra copies paid by cash: the acceptor is waiting while the popup is open.
+  useEffect(() => {
+    if (!popupOpen || !popupAcceptorActive || paymentMethod !== "cash") return undefined;
+    return markAcceptorWaiting();
+  }, [popupOpen, popupAcceptorActive, paymentMethod]);
   useEffect(() => {
     if (!popupOpen || !popupAcceptorActive) return undefined;
     return registerOperatorAction({

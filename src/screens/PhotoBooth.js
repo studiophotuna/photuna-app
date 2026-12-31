@@ -16,6 +16,8 @@ import PrintPreviewScreen from "../PhotoBooth/PrintPreviewScreen";
 import StorageChoiceScreen from "../PhotoBooth/StorageChoiceScreen";
 import ThankYouScreen from "../PhotoBooth/ThankYouScreen";
 import SurveyScreen from "../PhotoBooth/SurveyScreen";
+import StickerScreen from "../PhotoBooth/StickerScreen";
+import { eventStickerPacks, composeWithStickers, overlayWithStickers } from "../lib/stickerPacks";
 import { useLicense } from "../context/LicenseContext";
 import { DEFAULT_TEMPLATES } from "../data/defaultTemplates";
 import { queueGuestRecord } from "../services/guestOutbox";
@@ -663,6 +665,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
     payment: wantsPayment(selectedEvent),
     storage: selectedEvent?.settings?.storageChoiceEnabled === true,
     survey: surveyQuestions.length > 0,
+    stickers: eventStickerPacks(selectedEvent).length > 0,
   });
   const applied = Array.isArray(selectedEvent?.appliedTemplates) ? selectedEvent.appliedTemplates : [];
 
@@ -1119,6 +1122,49 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
               goNext("FRAME_FILTER");
             }}
             onCancel={() => setScreen("TEMPLATE_SELECT")}
+          />
+        )}
+
+        {screen === "STICKERS" && (
+          <StickerScreen
+            key="stickers"
+            event={selectedEvent}
+            appearance={appearance}
+            composedImage={composedImage || composedImageUrl}
+            layout={composedLayout || selectedTemplate?.previewMeta?.layout || "4x6"}
+            packs={eventStickerPacks(selectedEvent)}
+            seconds={filterTimer}
+            onNext={async (placed) => {
+              // Draw the stickers onto the print (and the motion overlay, so
+              // clips match). If that fails the guest still gets their print.
+              if (Array.isArray(placed) && placed.length) {
+                try {
+                  const withStickers = await composeWithStickers(composedImage || composedImageUrl, placed, composedLayout);
+                  const api = window.electron ?? window.api ?? null;
+                  const saved = api?.saveFinalPng
+                    ? await api.saveFinalPng({
+                        imageData: withStickers,
+                        eventId: activeEventId,
+                        sessionId: activeSessionId || session?.sessionId || "default",
+                        filename: `final_composed_${Date.now()}.png`,
+                      })
+                    : null;
+                  const overlay = await overlayWithStickers(frameOverlayDataUrl, placed, composedLayout);
+                  setComposedImage(withStickers);
+                  if (saved?.ok) {
+                    setComposedImagePath(saved.savedPath ?? null);
+                    setComposedImageUrl(saved.fileUrl ?? null);
+                  } else {
+                    setComposedImagePath(null);
+                    setComposedImageUrl(null);
+                  }
+                  setFrameOverlayDataUrl(overlay);
+                } catch (err) {
+                  console.warn("[stickers] could not add stickers:", err?.message || err);
+                }
+              }
+              goNext("STICKERS");
+            }}
           />
         )}
 

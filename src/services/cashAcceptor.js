@@ -168,3 +168,30 @@ export function spendCashCredit(amount) {
   notify();
   return { inserted, overpaid };
 }
+
+// ── Waiting for cash ─────────────────────────────────────────────────────────
+// Screens that take acceptor payments say when they are waiting for money.
+// Nothing in the booth needs this; it lets an attached display (and the public
+// demo's on-screen acceptor) show itself only while a guest can pay.
+
+let waiting = 0;
+const waitingSubscribers = new Set();
+
+/** Mark a screen as waiting for cash. Returns a function that clears it. */
+export function markAcceptorWaiting() {
+  waiting += 1;
+  for (const fn of waitingSubscribers) { try { fn(waiting > 0); } catch {} }
+  let cleared = false;
+  return () => {
+    if (cleared) return;
+    cleared = true;
+    waiting = Math.max(0, waiting - 1);
+    for (const fn of waitingSubscribers) { try { fn(waiting > 0); } catch {} }
+  };
+}
+
+export function onAcceptorWaiting(fn) {
+  waitingSubscribers.add(fn);
+  fn(waiting > 0);
+  return () => waitingSubscribers.delete(fn);
+}

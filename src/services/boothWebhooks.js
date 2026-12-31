@@ -9,9 +9,10 @@
 //   "perMoment" – each moment has its own address (e.g. /lights/on, /lights/off)
 //   "single"    – one address receives every moment, either as
 //                 "json":      a POST with a small JSON message, or
-//                 "lumabooth": a GET in LumaBooth's format
-//                              (?event_type=session_start&param1=…), so scripts
-//                              written for LumaBooth work unchanged.
+//                 "query":     a GET with the event in the address
+//                              (?event_type=session_start&param1=…), the
+//                              format many booth apps use, so existing light
+//                              and trigger scripts work unchanged.
 //
 // Settings live on this device only (localStorage), never in the synced
 // booth settings: an address like http://192.168.1.50 only means something on
@@ -47,9 +48,9 @@ export const WEBHOOK_MOMENTS = [
   { id: "booth_awake", label: "Booth awake", description: "Someone touches the screen after it dimmed." },
 ];
 
-// Our moments in LumaBooth's names (support.lumasoft.co, "Triggers, Webhooks
-// and API"). Moments LumaBooth doesn't have keep our own name as event_type.
-const LUMABOOTH_EVENTS = {
+// Our moments under the event names common in photo booth trigger scripts.
+// Moments without a common name keep our own name as event_type.
+const TRIGGER_EVENT_NAMES = {
   session_started: "session_start",
   countdown_started: "countdown_start",
   countdown_tick: "countdown",
@@ -61,10 +62,10 @@ const LUMABOOTH_EVENTS = {
   gallery_uploaded: "file_upload",
   session_finished: "session_end",
 };
-// The moments that make up LumaBooth's trigger list, for the one-tap preset.
-export const LUMABOOTH_MOMENTS = Object.keys(LUMABOOTH_EVENTS);
+// The moments in the common trigger list, for the one-tap preset.
+export const TRIGGER_MOMENTS = Object.keys(TRIGGER_EVENT_NAMES);
 
-function lumaboothParams(moment, details = {}) {
+function queryParams(moment, details = {}) {
   switch (moment) {
     case "session_started": return [details.boothMode ?? "Print"];
     case "countdown_started": return [details.seconds];
@@ -76,10 +77,10 @@ function lumaboothParams(moment, details = {}) {
   }
 }
 
-function lumaboothUrl(base, moment, details) {
+function queryUrl(base, moment, details) {
   const u = new URL(base);
-  u.searchParams.set("event_type", LUMABOOTH_EVENTS[moment] ?? moment);
-  lumaboothParams(moment, details).forEach((value, i) => {
+  u.searchParams.set("event_type", TRIGGER_EVENT_NAMES[moment] ?? moment);
+  queryParams(moment, details).forEach((value, i) => {
     if (value !== undefined && value !== null && value !== "") u.searchParams.set(`param${i + 1}`, String(value));
   });
   return u.toString();
@@ -88,7 +89,7 @@ function lumaboothUrl(base, moment, details) {
 export const DEFAULT_WEBHOOK_CONFIG = {
   enabled: false,
   mode: "perMoment", // "perMoment" | "single"
-  format: "json", // single address only: "json" | "lumabooth"
+  format: "json", // single address only: "json" | "query"
   method: "GET", // per-moment addresses; the single address always POSTs JSON
   singleUrl: "",
   headerName: "",
@@ -105,7 +106,7 @@ function normalize(raw) {
   }
   cfg.moments = moments;
   cfg.mode = cfg.mode === "single" ? "single" : "perMoment";
-  cfg.format = cfg.format === "lumabooth" ? "lumabooth" : "json";
+  cfg.format = cfg.format === "query" ? "query" : "json";
   cfg.method = cfg.method === "POST" ? "POST" : "GET";
   return cfg;
 }
@@ -225,8 +226,8 @@ function requestFor(cfg, moment, details) {
 
   if (cfg.mode === "single") {
     if (!isValidWebhookUrl(cfg.singleUrl)) return null;
-    if (cfg.format === "lumabooth") {
-      return { url: lumaboothUrl(cfg.singleUrl.trim(), moment, details), method: "GET", headers, body: undefined };
+    if (cfg.format === "query") {
+      return { url: queryUrl(cfg.singleUrl.trim(), moment, details), method: "GET", headers, body: undefined };
     }
     return {
       url: cfg.singleUrl.trim(),

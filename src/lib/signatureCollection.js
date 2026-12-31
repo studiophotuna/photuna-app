@@ -1,7 +1,12 @@
 // src/lib/signatureCollection.js
 //
-// The Studio Photuna Signature Collection: 20 ready-made designs (frame +
-// matching slots) included with every paid plan. Trials do not include it.
+// The Studio Photuna Signature Collection: ready-made designs (frame +
+// matching slots) from the Maison, Edition and Atelier sets, included with
+// every paid plan. Trials do not include it.
+//
+// Designs from the first collection (v1, ids like sig-52-vows) are no longer
+// offered, but operators who applied them keep them: the overlay already sits
+// in their frame library.
 //
 // Access is enforced by Storage, not by this file: the print-quality overlays
 // sit in the private "signature-frames" bucket and only accounts on a paid
@@ -27,36 +32,48 @@ export function hasSignatureAccess(gating) {
 }
 
 export const signatureTemplateId = (design) => `sig-${design.key}`;
-export const signatureFrameId = (design) => `sig-frame-${design.key}`;
+// Takes a design or one of its frames: the first frame shares the design's
+// key, so its id is the same one used before designs had several styles.
+export const signatureFrameId = (designOrFrame) => `sig-frame-${designOrFrame.key}`;
+
+// Every frame (style) of a design. The first is the original; the others are
+// the same layout in another look (e.g. Reverse, Opal), applied together.
+export function signatureFrames(design) {
+  return Array.isArray(design?.frames) && design.frames.length
+    ? design.frames
+    : [{ key: design.key, name: design.name, label: "Original", storagePath: design.storagePath }];
+}
 
 export const isSignatureId = (id) => String(id || "").startsWith("sig-");
 
 export function buildSignatureTemplate(design) {
-  const frameId = signatureFrameId(design);
+  const frameIds = signatureFrames(design).map(signatureFrameId);
   return {
     id: signatureTemplateId(design),
-    name: `${design.name} · ${design.layout}`,
+    // The photo count tells apart same-name designs (Atelier themes come in
+    // 3- and 4-photo versions of one size).
+    name: `${design.name} · ${design.layout} · ${design.slots.length} ${design.slots.length === 1 ? "photo" : "photos"}`,
     isSignature: true,
     previewMeta: {
       layout: design.layout,
       printMode: "single",
       slots: design.slots.map((s) => ({ ...s })),
-      attachedFrameIds: [frameId],
-      activeFrameId: frameId,
+      attachedFrameIds: frameIds,
+      activeFrameId: frameIds[0],
       thumbnailDataUrl: design.thumbnailDataUrl,
     },
   };
 }
 
-export function buildSignatureFrame(design, overlayDataUrl) {
+export function buildSignatureFrame(design, overlayDataUrl, frame = signatureFrames(design)[0]) {
   return {
-    id: signatureFrameId(design),
-    name: design.name,
+    id: signatureFrameId(frame),
+    name: frame.name || design.name,
     isSignature: true,
     previews: {
       [design.layout]: {
         originalDataUrl: overlayDataUrl,
-        fileName: design.storagePath.split("/").pop(),
+        fileName: frame.storagePath.split("/").pop(),
         updatedAt: new Date().toISOString(),
       },
     },

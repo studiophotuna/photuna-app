@@ -2,8 +2,17 @@ import React, { useState, useEffect } from "react";
 import { LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { supabase } from '../services/supabase';
 
+// Last figures per account for this app session: reopening Analytics shows
+// them at once while fresh ones load. Cleared on sign-out.
+const analyticsCache = new Map();
+try {
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_OUT") analyticsCache.clear();
+  });
+} catch { }
+
 export default function AnalyticsDashboard({ userId, currency = "USD" }) {
-  const [metrics, setMetrics] = useState({
+  const [metrics, setMetrics] = useState(() => analyticsCache.get(userId) || {
     totalRegistrations: 0,
     monthRegistrations: 0,
     totalRevenue: 0,
@@ -14,7 +23,7 @@ export default function AnalyticsDashboard({ userId, currency = "USD" }) {
     revenueData: [],
     planDistribution: [],
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !analyticsCache.has(userId));
 
   useEffect(() => {
     if (!userId) return;
@@ -23,42 +32,40 @@ export default function AnalyticsDashboard({ userId, currency = "USD" }) {
 
   const fetchAnalytics = async () => {
     try {
-      setLoading(true);
+      setLoading(!analyticsCache.has(userId));
 
       const now = new Date();
       const monthAgo = new Date(now.getFullYear(), now.getMonth(), 1);
       const yearAgo = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
 
-      // Fetch registration metrics
-      const { data: registrations } = await supabase
-        .from("analytics_registrations")
-        .select("created_at")
-        .eq("user_id", userId)
-        .gte("created_at", yearAgo.toISOString());
+      // The three reads are independent, so they run side by side.
+      const [{ data: registrations }, { data: revenue }, { data: subscriptions }] = await Promise.all([
+        supabase
+          .from("analytics_registrations")
+          .select("created_at")
+          .eq("user_id", userId)
+          .gte("created_at", yearAgo.toISOString()),
+        supabase
+          .from("analytics_revenue")
+          .select("amount, created_at")
+          .eq("user_id", userId)
+          .gte("created_at", yearAgo.toISOString()),
+        supabase
+          .from("analytics_subscriptions")
+          .select("event_type, plan_to, created_at")
+          .eq("user_id", userId)
+          .gte("created_at", yearAgo.toISOString()),
+      ]);
 
       const totalReg = registrations?.length || 0;
       const monthReg = registrations?.filter(
         (r) => new Date(r.created_at) >= monthAgo
       ).length || 0;
 
-      // Fetch revenue metrics
-      const { data: revenue } = await supabase
-        .from("analytics_revenue")
-        .select("amount, created_at")
-        .eq("user_id", userId)
-        .gte("created_at", yearAgo.toISOString());
-
       const totalRev = revenue?.reduce((sum, r) => sum + (r.amount || 0), 0) || 0;
       const monthRev = revenue
         ?.filter((r) => new Date(r.created_at) >= monthAgo)
         .reduce((sum, r) => sum + (r.amount || 0), 0) || 0;
-
-      // Fetch subscription metrics
-      const { data: subscriptions } = await supabase
-        .from("analytics_subscriptions")
-        .select("event_type, plan_to, created_at")
-        .eq("user_id", userId)
-        .gte("created_at", yearAgo.toISOString());
 
       const activeSubs = subscriptions?.filter(
         (s) => s.event_type !== "subscription_cancelled"
@@ -97,7 +104,7 @@ export default function AnalyticsDashboard({ userId, currency = "USD" }) {
       const churnRate = activeSubs > 0 ? Math.round((cancellations / activeSubs) * 100) : 0;
       const mrr = (monthRev / 30) * 30; // Rough MRR estimate
 
-      setMetrics({
+      const next = {
         totalRegistrations: totalReg,
         monthRegistrations: monthReg,
         totalRevenue: Math.round(totalRev),
@@ -107,7 +114,9 @@ export default function AnalyticsDashboard({ userId, currency = "USD" }) {
         mrr: Math.round(mrr),
         revenueData,
         planDistribution,
-      });
+      };
+      analyticsCache.set(userId, next);
+      setMetrics(next);
     } catch (error) {
       console.error("[AnalyticsDashboard] Error fetching analytics:", error);
     } finally {

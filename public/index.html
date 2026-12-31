@@ -60,6 +60,66 @@
     </script>
     <div id="root"></div>
     <!--
+      Animated startup. Shown from the first paint, before the app bundle has
+      even loaded, and drawn over the app until App.js reports its first screen
+      is ready (window.__photunaStartup.ready). The animation lives in an iframe
+      so its own styles never touch the app's. The theme follows the dashboard
+      setting the app keeps in localStorage. Not shown on the #/website route.
+    -->
+    <script>
+      (function () {
+        try {
+          if (String(location.hash || '').indexOf('#/website') === 0) return;
+          var pref = null;
+          try { pref = localStorage.getItem('photuna.dashboardTheme'); } catch (e) {}
+          var dark = pref === 'dark' || (pref === 'system' && window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var bg = dark ? '#0c111b' : '#f8fafc';
+          var frame = document.createElement('iframe');
+          frame.id = 'photuna-startup';
+          frame.title = 'Studio Photuna is starting';
+          frame.setAttribute('aria-hidden', 'true');
+          frame.setAttribute('tabindex', '-1');
+          frame.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;border:0;margin:0;' +
+            'z-index:2147483000;background:' + bg + ';color-scheme:' + (dark ? 'dark' : 'light');
+          frame.src = '%PUBLIC_URL%/startup/' + (dark ? 'dark' : 'light') + '.html?host';
+          var signalled = false, pending = null, removed = false;
+          function remove() {
+            if (removed) return;
+            removed = true;
+            window.removeEventListener('message', onMessage);
+            if (frame.parentNode) frame.parentNode.removeChild(frame);
+          }
+          function send(fade) {
+            try { frame.contentWindow.postMessage({ type: 'photuna:ready', fade: !!fade }, '*'); } catch (e) { remove(); }
+          }
+          function onMessage(e) {
+            if (e.source === frame.contentWindow && e.data && e.data.type === 'photuna:complete') remove();
+          }
+          window.addEventListener('message', onMessage);
+          var loaded = false;
+          frame.addEventListener('load', function () { loaded = true; if (pending !== null) send(pending); });
+          frame.addEventListener('error', remove);
+          window.__photunaStartup = {
+            // fade: true → dissolve straight away (sign-in, booth); false → let
+            // the intro finish and hand the logo off to the dashboard sidebar.
+            ready: function (fade) {
+              if (signalled) return;
+              signalled = true;
+              frame.style.pointerEvents = 'none';
+              pending = !!fade;
+              if (loaded) send(pending);
+              // If the frame never answers, take it away anyway.
+              setTimeout(remove, 6000);
+            }
+          };
+          // Never leave the overlay up if the app fails to start.
+          setTimeout(function () { window.__photunaStartup.ready(true); }, 20000);
+          document.body.appendChild(frame);
+        } catch (e) {}
+      })();
+    </script>
+    <!--
       This HTML file is a template.
       If you open it directly in the browser, you will see an empty page.
 

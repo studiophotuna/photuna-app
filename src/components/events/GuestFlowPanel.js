@@ -17,6 +17,7 @@ const STEP_INFO = {
   PHOTO: { label: "Camera", fixed: true },
   TEMPLATE_SELECT: { label: "Arrange photos", timer: "photoselect", fixed: true },
   FRAME_FILTER: { label: "Frame, tone and copies", timer: "framefilter", fixed: true },
+  STICKERS: { label: "Stickers", timer: "framefilter" },
   PRINT: { label: "Printing and QR", timer: "printing", fixed: true },
   SURVEY: { label: "Survey", timer: null },
   THANK_YOU: { label: "Thank you", timer: "thankyou", fixed: true },
@@ -51,6 +52,7 @@ export default function GuestFlowPanel({
   camera,             // { shots, countdown, retakes }
   templatesCount,
   timers,             // { enabled, values, defaults }
+  stickers = null,    // { available, added, access, busyKey, onAdd, onRemove }; null hides stickers
   onOpenSection,      // (sectionId) => void
 }) {
   const flow = sanitizeGuestFlow(flowInput);
@@ -61,9 +63,12 @@ export default function GuestFlowPanel({
     payment: business && payment.enabled,
     storage: storage.enabled,
     survey: survey.enabled && survey.questionCount > 0,
+    stickers: !!stickers && stickers.added.length > 0,
   };
+  // Sticker packs exist once they've been generated; until then the step is not listed.
+  const stickersOffered = !!stickers && stickers.available.length > 0;
   // Positions for every step (as if all were on), then mark the ones that are off.
-  const order = buildGuestFlow(flow, { consent: true, payment: true, storage: true, survey: true });
+  const order = buildGuestFlow({ ...flow, stickers: true }, { consent: true, payment: true, storage: true, survey: true, stickers: stickersOffered });
   // A survey shown beside the QR is part of the printing screen: list it there.
   const surveyInline = flow.survey === "duringPrint";
   if (surveyInline) order.splice(order.indexOf("PRINT") + 1, 0, "SURVEY");
@@ -90,6 +95,10 @@ export default function GuestFlowPanel({
       case "PHOTO": return `${camera.shots} shot${camera.shots === 1 ? "" : "s"}, ${camera.countdown} s countdown${camera.retakes > 0 ? `, up to ${camera.retakes} retake${camera.retakes === 1 ? "" : "s"}` : ""}`;
       case "TEMPLATE_SELECT": return flow.smartSkips ? "Skipped when the shots exactly fill the template" : "Guests place their shots in the template";
       case "FRAME_FILTER": return "Frame, tone and paid extra copies";
+      case "STICKERS":
+        return stickers.added.length
+          ? `Guests decorate their print · ${stickers.added.length} pack${stickers.added.length === 1 ? "" : "s"} added`
+          : "Add a sticker pack below to use this step";
       case "PRINT": return "Prints, then shows the gallery QR";
       case "SURVEY":
         if (survey.questionCount === 0) return "Add questions in Session to use this step";
@@ -104,6 +113,7 @@ export default function GuestFlowPanel({
     if (id === "PAYMENT") return <Switch label="Take payment" checked={business && payment.enabled} onChange={payment.setEnabled} disabled={!business} />;
     if (id === "STORAGE_CHOICE") return <Switch label="Let guests choose where to save" checked={storage.enabled} onChange={storage.setEnabled} />;
     if (id === "SURVEY") return <Switch label="Ask the survey" checked={on.survey} onChange={survey.setEnabled} disabled={survey.questionCount === 0} />;
+    if (id === "STICKERS") return <Switch label="Let guests add stickers" checked={flow.stickers && on.stickers} onChange={(v) => update({ stickers: v })} disabled={!on.stickers} />;
     return null;
   };
 
@@ -171,7 +181,7 @@ export default function GuestFlowPanel({
                   key={p.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setFlow(sanitizeGuestFlow({ smartSkips: false, showProgress: false, survey: flow.survey, ...p.flow }))}
+                  onClick={() => setFlow(sanitizeGuestFlow({ smartSkips: false, showProgress: false, survey: flow.survey, stickers: flow.stickers, ...p.flow }))}
                   className={`rounded-lg border p-3 text-left transition-colors ${active ? "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-500/10" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"} ${FOCUS_VISIBLE}`}
                 >
                   <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">{p.label}</span>
@@ -226,6 +236,51 @@ export default function GuestFlowPanel({
             </p>
           )}
         </section>
+
+        {stickersOffered && (
+          <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900" aria-labelledby="sticker-packs-title">
+            <div className="flex items-center gap-2">
+              <h2 id="sticker-packs-title" className={SECTION_TITLE}>Sticker packs</h2>
+              <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-slate-100 dark:text-slate-900">Pro</span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {stickers.access
+                ? "Add packs for guests to choose from. They're saved with this event, so the booth has them offline."
+                : "Sticker packs are included with Pro. Packs already added to this event keep working."}
+            </p>
+            <ul className="mt-3 space-y-2">
+              {stickers.available.map((p) => {
+                const added = stickers.added.includes(p.key);
+                const busy = stickers.busyKey === p.key;
+                return (
+                  <li key={p.key} className="flex items-center gap-3 rounded-lg border border-slate-200 p-2.5 dark:border-slate-700">
+                    <span className="flex flex-shrink-0 -space-x-2" aria-hidden="true">
+                      {p.stickers.slice(0, 3).map((s) => (
+                        <img key={s.key} src={s.thumbnailDataUrl} alt="" className="h-9 w-9 rounded-md border border-slate-200 bg-slate-50 object-contain p-0.5 dark:border-slate-700 dark:bg-slate-800" />
+                      ))}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-slate-900 dark:text-slate-100">{p.name}</span>
+                      <span className="block text-xs text-slate-500 dark:text-slate-400">{p.stickers.length} sticker{p.stickers.length === 1 ? "" : "s"}</span>
+                    </span>
+                    {added ? (
+                      <button type="button" onClick={() => stickers.onRemove(p.key)} disabled={!!stickers.busyKey} className={BTN_SM}>Remove</button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => stickers.onAdd(p)}
+                        disabled={!stickers.access || !!stickers.busyKey}
+                        className={`rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 ${FOCUS_VISIBLE}`}
+                      >
+                        {busy ? "Downloading…" : "Add"}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
           <h2 className={SECTION_TITLE}>Faster sessions</h2>

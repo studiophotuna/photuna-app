@@ -8,6 +8,15 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../services/supabase";
 import { getGuestOutboxStatus } from "../../services/guestOutbox";
 
+// Last answers per event for this app session, so reopening an event's
+// analytics shows them at once while a fresh copy loads. Cleared on sign-out.
+const insightsCache = new Map();
+try {
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_OUT") insightsCache.clear();
+  });
+} catch { }
+
 function csvCell(value) {
   const s = String(value ?? "");
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -18,16 +27,22 @@ function plural(n, word) {
 }
 
 export default function GuestInsightsPanel({ eventId, eventName = "event", cardClass = "" }) {
-  const [responses, setResponses] = useState([]);
-  const [consentCount, setConsentCount] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cached = eventId ? insightsCache.get(String(eventId)) : null;
+  const [responses, setResponses] = useState(cached?.responses || []);
+  const [consentCount, setConsentCount] = useState(cached?.consentCount ?? null);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState("");
   const [queue, setQueue] = useState(null);
   const [retrying, setRetrying] = useState(false);
 
   const load = useCallback(async () => {
     if (!eventId) return;
-    setLoading(true);
+    const hit = insightsCache.get(String(eventId));
+    if (hit) {
+      setResponses(hit.responses);
+      setConsentCount(hit.consentCount);
+    }
+    setLoading(!hit);
     setError("");
     try {
       const [survey, consent] = await Promise.all([
@@ -43,8 +58,11 @@ export default function GuestInsightsPanel({ eventId, eventName = "event", cardC
           .eq("event_id", String(eventId)),
       ]);
       if (survey.error) throw survey.error;
-      setResponses(survey.data || []);
-      setConsentCount(consent.error ? null : consent.count ?? 0);
+      const nextResponses = survey.data || [];
+      const nextConsent = consent.error ? null : consent.count ?? 0;
+      insightsCache.set(String(eventId), { responses: nextResponses, consentCount: nextConsent });
+      setResponses(nextResponses);
+      setConsentCount(nextConsent);
     } catch (err) {
       setError(err?.message || "Could not load survey answers.");
     } finally {

@@ -16,6 +16,7 @@ export const DEFAULT_GUEST_FLOW = {
   survey: "afterPrint",      // "duringPrint" | "afterPrint"
   smartSkips: false,         // skip screens that offer no real choice
   showProgress: false,       // "Step 3 of 6" on guest screens
+  stickers: false,           // sticker screen after frame and tone (needs a sticker pack on the event)
 };
 
 export const FLOW_POSITIONS = {
@@ -56,6 +57,7 @@ export function sanitizeGuestFlow(input) {
     survey: pick(f.survey, FLOW_POSITIONS.survey, DEFAULT_GUEST_FLOW.survey),
     smartSkips: f.smartSkips === true,
     showProgress: f.showProgress === true,
+    stickers: f.stickers === true,
   };
   if (out.payment === "beforeTemplate") out.consent = "afterWelcome";
   return out;
@@ -89,6 +91,7 @@ export function buildGuestFlow(flowInput, on = {}) {
   seq.push("PHOTO", "TEMPLATE_SELECT");
   add(on.payment && flow.payment === "afterPhotos", "PAYMENT");
   seq.push("FRAME_FILTER");
+  add(on.stickers && flow.stickers, "STICKERS");
   add(on.storage && flow.storage === "afterFrame", "STORAGE_CHOICE");
   seq.push("PRINT");
   // "While the photos print" shows the survey inside the printing screen, so it
@@ -117,6 +120,7 @@ export const GUEST_STEP_LABELS = {
   PHOTO: "Photos",
   TEMPLATE_SELECT: "Arrange",
   FRAME_FILTER: "Frame",
+  STICKERS: "Stickers",
   PRINT: "Print",
   SURVEY: "Survey",
   WELCOME: "Welcome",

@@ -174,7 +174,7 @@ function EventDetail({ ev, info, today, galleryEnabled, fmtAmt, onOpen, onStart,
         )}
       </div>
 
-      <div className="space-y-5 p-5">
+      <div className="space-y-4 p-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{ev.name || "Untitled event"}</h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -249,7 +249,7 @@ function CreateEventPanel({ events, form, ready, onCreate, onCancel, canCancel }
   const copyId = form.copyEnabled ? String(form.copyFromId || "") : "";
 
   return (
-    <section id="create-event-section" className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900" aria-labelledby="create-event-title">
+    <section id="create-event-section" className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900" aria-labelledby="create-event-title">
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
           <h2 id="create-event-title" className={SECTION_TITLE}>New event</h2>
@@ -439,7 +439,7 @@ export default function EventsWorkspace({
   const filters = [["upcoming", "Upcoming"], ["past", "Past"], ["all", "All"]];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHero title="Events" description="Each event holds the branding, templates and session settings for one booking.">
         {!showCreate && (
           <button type="button" onClick={() => setCreateOpen(true)} className={BTN_PRIMARY}>
@@ -461,7 +461,7 @@ export default function EventsWorkspace({
       )}
 
       {events.length > 0 && (
-        <div className={`grid items-start gap-6 ${wide ? "grid-cols-[minmax(0,1fr),360px]" : "grid-cols-1"}`}>
+        <div className={`grid items-start gap-4 ${wide ? "grid-cols-[minmax(0,1fr),360px]" : "grid-cols-1"}`}>
           <div id="event-library" className="min-w-0">
             {/* Toolbar */}
             <div className="mb-3 flex flex-wrap items-center gap-2">

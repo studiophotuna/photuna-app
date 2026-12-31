@@ -230,7 +230,7 @@ export default function GuestInsightsPanel({ eventId, eventName = "event", cardC
 
       {!loading && !error && responses.length === 0 && (
         <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-          No survey answers yet. Turn the survey on under Session → Guest survey.
+          No survey answers yet. Turn the survey on under Guest flow → Guest survey.
         </p>
       )}
 

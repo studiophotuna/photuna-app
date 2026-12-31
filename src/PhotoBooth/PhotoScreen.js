@@ -10,6 +10,7 @@ import useUsbLiveView from "../hooks/useUsbLiveView";
 import { isUsbLiveViewSupported, pauseUsbLiveView } from "../services/usbLiveView";
 import { openCameraStream } from "../utils/camera";
 import { emitBoothEvent } from "../services/boothWebhooks";
+import { cropGuideRect, slotPixelAspect } from "../utils/cropGuide";
 
 
 function normalizeTemplateGuide(templateSelection) {
@@ -143,10 +144,13 @@ export default function PhotoScreen({
       ? primaryGuide.slots[Math.max(0, Math.min(activeGuideIndex, primaryGuide.slots.length - 1))]
       : null;
 
-  const showSlotGuide = event?.settings?.showSlotGuide ?? true;
+  // Crop guide: Session → Show crop guide (guestExperience.camera.cropGuide).
+  const showSlotGuide =
+    event?.settings?.guestExperience?.camera?.cropGuide !== false &&
+    (event?.settings?.showSlotGuide ?? true);
   const guideOpacity = event?.settings?.guideOpacity ?? 0.95;
   const guideColor = event?.settings?.guideColor ?? "#ffffff";
-  const guideMaskOpacity = event?.settings?.guideMaskOpacity ?? 0.22;
+  const guideMaskOpacity = event?.settings?.guideMaskOpacity ?? 0.4;
 
   const capturesRef = useRef([]);
 
@@ -184,6 +188,23 @@ export default function PhotoScreen({
   const usbPreviewStreamRef = useRef(null);
   const { active: usbPreviewActive } = useUsbLiveView(useUsbCamera, usbPreviewCanvasRef);
   const previewReady = cameraReady || usbPreviewActive;
+
+  // Size of the frame the preview shows (and the shot is taken from), for the
+  // crop guide. The USB live view canvas can change size without an event, so
+  // this is read twice a second; state only changes when the size does.
+  const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const read = () => {
+      const canvas = usbPreviewActive ? usbPreviewCanvasRef.current : null;
+      const video = videoRef.current;
+      const width = canvas?.width || video?.videoWidth || 0;
+      const height = canvas?.width ? canvas.height : video?.videoHeight || 0;
+      setFrameSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    read();
+    const id = setInterval(read, 500);
+    return () => clearInterval(id);
+  }, [usbPreviewActive, cameraReady]);
 
   // Stop the canvas stream used for motion clips when the camera's preview goes away.
   useEffect(() => {
@@ -729,6 +750,17 @@ export default function PhotoScreen({
     guideAspect
   );
 
+  // The part of the camera view that fills the current slot, in preview pixels.
+  const cropGuide = showSlotGuide && activeSlot && previewReady && photosTaken < cfgShots
+    ? cropGuideRect({
+        containerW: previewRect.width,
+        containerH: previewRect.height,
+        frameW: frameSize.width,
+        frameH: frameSize.height,
+        slotAspect: slotPixelAspect(activeSlot, primaryGuide.layout),
+      })
+    : null;
+
   const theme = boothTheme({ bgColor, headerFontColor, generalFontColor, buttonBgColor, buttonFontColor, headerFont, generalFont });
 
   // Shot progress as dots (filled = taken), which reads at a glance from the
@@ -821,6 +853,27 @@ export default function PhotoScreen({
               />
             )}
           </div>
+
+          {/* Crop guide: the area outside the slot's crop is dimmed and the
+              crop is outlined, so guests can see what will be printed. */}
+          {cropGuide && (
+            <div className="absolute inset-0 pointer-events-none" aria-hidden="true" data-crop-guide>
+              <div
+                className="absolute"
+                style={{
+                  left: cropGuide.left,
+                  top: cropGuide.top,
+                  width: cropGuide.width,
+                  height: cropGuide.height,
+                  boxShadow: `0 0 0 9999px rgba(0, 0, 0, ${guideMaskOpacity})`,
+                  outline: `2px solid ${guideColor}`,
+                  outlineOffset: -2,
+                  opacity: guideOpacity,
+                  transition: "left 300ms ease, width 300ms ease, top 300ms ease, height 300ms ease",
+                }}
+              />
+            </div>
+          )}
 
           {/* Countdown: a single premium-white numeral, readable over any
               scene thanks to a soft shadow. Each second settles in from

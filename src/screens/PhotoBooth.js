@@ -102,6 +102,8 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [qrImage, setQrImage] = useState(null);
   const [galleryQrUrl, setGalleryQrUrl] = useState(null);
+  // The gallery link shown on the printing screen, shown again on Thank you.
+  const [guestGalleryLink, setGuestGalleryLink] = useState(null);
   const [slotVideoMap, setSlotVideoMap] = useState([]);
   const cameraStreamRef = useRef(null);
   const [composedLayout, setComposedLayout] = useState(null);
@@ -537,6 +539,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
     setComposedImage(null);
     setQrImage(null);
     setGalleryQrUrl(null);
+    setGuestGalleryLink(null);
     setScreen("WELCOME");
 
     try {
@@ -1074,6 +1077,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             templateSelection={templateSelection}
             watermark={Boolean(gating?.watermark)}
             galleryEnabled={Boolean(gating?.galleryEnabled || gating?.galleryAddon)}
+            printsNext={nextInFlow(flowSequence, "FRAME_FILTER") === "PRINT"}
             photos={photos.map((p) => {
               if (!p) return null;
               if (typeof p === "string") return p;
@@ -1109,6 +1113,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
               if (payload?.selectedFrameStyleId) setSessionFrameStyle(payload.selectedFrameStyleId);
 
               setGalleryQrUrl(null);
+              setGuestGalleryLink(null);
               // A guest who already chose where to save (before the camera) keeps it.
               if (flowSequence.indexOf("STORAGE_CHOICE") < 0 || flowSequence.indexOf("STORAGE_CHOICE") > flowSequence.indexOf("FRAME_FILTER")) {
                 setGalleryUploadMode("system");
@@ -1186,6 +1191,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             seconds={deriveSettings(selectedEvent).timers.printing}
             qrImage={qrImage}
             qrUrl={galleryQrUrl}
+            onGalleryLink={setGuestGalleryLink}
             composedImage={composedImage}
             composedImagePath={composedImagePath}
             composedImageUrl={composedImageUrl}
@@ -1264,6 +1270,7 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             event={selectedEvent}
             countdownStart={thankyouTimer}
             onRestart={restartSession}
+            galleryLink={guestGalleryLink}
             sessionSummary={endSessionSummaryEnabled ? {
               photoCount: photos.length,
               sessionNumber: sessionCount,

@@ -371,6 +371,9 @@ export default function PhotoScreen({
 
   const t = {
     counter: isTagalog ? "Kunan" : "Shots",
+    getReady: isTagalog ? "Maghanda!" : "Get ready!",
+    lookHere: isTagalog ? "Tumingin sa camera" : "Look at the camera",
+    photoOf: (n, m) => (isTagalog ? `Litrato ${n} sa ${m}` : `Photo ${n} of ${m}`),
     preparingTitle: isTagalog ? "Inihahanda ang iyong mga litrato…" : "Getting your photos ready…",
     preparingBody: isTagalog ? "Sandali, ihahanda namin ang susunod na bahagi." : "Just a moment while we set up the next step.",
     cameraError: isTagalog
@@ -400,29 +403,39 @@ export default function PhotoScreen({
   /* ------------------------------------------------------------------ */
   /* Countdown logic                                                    */
   /* ------------------------------------------------------------------ */
+  // A short "Get ready" before the first countdown, so guests have time to
+  // step back and look at the camera once the preview is up.
+  const GET_READY_MS = 2500;
+  const [getReady, setGetReady] = useState(true);
+  useEffect(() => {
+    if (!previewReady || !getReady) return undefined;
+    const id = setTimeout(() => setGetReady(false), GET_READY_MS);
+    return () => clearTimeout(id);
+  }, [previewReady, getReady]);
+  const countdownLive = previewReady && !getReady;
   // Webhook: one "countdown started" per shot, when its countdown begins.
   const countdownAnnouncedRef = useRef(-1);
   useEffect(() => {
-    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    if (!countdownLive || isCapturing || photosTaken >= cfgShots) return;
     if (countdownAnnouncedRef.current === photosTaken) return;
     countdownAnnouncedRef.current = photosTaken;
     emitBoothEvent("countdown_started", { shot: photosTaken + 1, of: cfgShots, seconds: timer });
-  }, [previewReady, isCapturing, photosTaken, cfgShots]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [countdownLive, isCapturing, photosTaken, cfgShots]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Webhook: countdown progress, once per second (the "countdown" trigger event).
   const tickAnnouncedRef = useRef("");
   useEffect(() => {
-    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    if (!countdownLive || isCapturing || photosTaken >= cfgShots) return;
     const total = Math.max(1, Number(cfgCountdown) || 1);
     if (timer >= total) return;
     const key = `${photosTaken}:${timer}`;
     if (tickAnnouncedRef.current === key) return;
     tickAnnouncedRef.current = key;
     emitBoothEvent("countdown_tick", { shot: photosTaken + 1, of: cfgShots, percent: Math.round(((total - Math.max(0, timer)) / total) * 100) });
-  }, [timer, previewReady, isCapturing, photosTaken, cfgShots, cfgCountdown]);
+  }, [timer, countdownLive, isCapturing, photosTaken, cfgShots, cfgCountdown]);
 
   useEffect(() => {
-    if (!previewReady || isCapturing || photosTaken >= cfgShots) return;
+    if (!countdownLive || isCapturing || photosTaken >= cfgShots) return;
 
     if (timer <= 0) {
       capturePhoto();
@@ -434,10 +447,10 @@ export default function PhotoScreen({
     }, 1000);
 
     return () => clearInterval(id);
-  }, [timer, previewReady, isCapturing, photosTaken, cfgShots]);
+  }, [timer, countdownLive, isCapturing, photosTaken, cfgShots]);
 
   useEffect(() => {
-    if (!previewReady || isCapturing) return;
+    if (!countdownLive || isCapturing) return;
     if (photosTaken >= cfgShots) return;
     if (timer > FINAL_MOTION_CAPTURE_SECONDS) return;
 
@@ -448,7 +461,7 @@ export default function PhotoScreen({
     const slotIdx = targetIndex ?? photosTaken;
 
     startPreShotRecording(slotIdx, sessionIdRef.current);
-  }, [timer, previewReady, isCapturing, photosTaken, cfgShots, retakeIndices]);
+  }, [timer, countdownLive, isCapturing, photosTaken, cfgShots, retakeIndices]);
 
   /* ------------------------------------------------------------------ */
   /* Capture helpers                                                    */
@@ -878,8 +891,30 @@ export default function PhotoScreen({
           {/* Countdown: a single premium-white numeral, readable over any
               scene thanks to a soft shadow. Each second settles in from
               slightly larger. */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none" aria-live="polite">
-            {timer > 0 && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none" aria-live="polite">
+            {previewReady && getReady && photosTaken < cfgShots && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, ease: "easeOut" }}
+                className="flex flex-col items-center text-center select-none"
+                style={{ fontFamily: generalFont, color: "#ffffff", textShadow: "0 2px 4px rgba(0,0,0,0.25), 0 8px 28px rgba(0,0,0,0.3)" }}
+              >
+                <span style={{ fontSize: "clamp(48px, 7vmax, 120px)", fontWeight: 700, lineHeight: 1.05, letterSpacing: "-0.02em" }}>{t.getReady}</span>
+                <span style={{ fontSize: "clamp(20px, 2.2vmax, 36px)", fontWeight: 600, marginTop: 12 }}>
+                  {t.lookHere} · {t.photoOf(photosTaken + 1, cfgShots)}
+                </span>
+              </motion.div>
+            )}
+            {countdownLive && timer > 0 && photosTaken < cfgShots && (
+              <span
+                className="select-none"
+                style={{ order: 2, marginTop: 8, fontFamily: generalFont, color: "#ffffff", fontSize: "clamp(18px, 2vmax, 32px)", fontWeight: 600, textShadow: "0 2px 8px rgba(0,0,0,0.35)" }}
+              >
+                {t.photoOf(photosTaken + 1, cfgShots)}
+              </span>
+            )}
+            {countdownLive && timer > 0 && (
               <motion.span
                 key={timer}
                 initial={{ opacity: 0, scale: 1.35 }}

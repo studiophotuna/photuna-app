@@ -78,8 +78,10 @@ export function boothTheme(appearance = {}) {
 export const TYPE = {
   display: { fontSize: "clamp(32px, 4.2vw, 76px)", lineHeight: 1.05, letterSpacing: "-0.02em", fontWeight: 700 },
   title: { fontSize: "clamp(22px, 2.4vw, 42px)", lineHeight: 1.15, letterSpacing: "-0.01em", fontWeight: 700 },
-  body: { fontSize: "clamp(14px, 1.5vw, 24px)", lineHeight: 1.5 },
-  caption: { fontSize: "clamp(11px, 1.1vw, 16px)", lineHeight: 1.4 },
+  // vmax: the same as vw on a landscape screen, but a portrait kiosk (1080
+  // wide, read from a step back) sizes by its height instead of its width.
+  body: { fontSize: "clamp(14px, 1.5vmax, 24px)", lineHeight: 1.5 },
+  caption: { fontSize: "clamp(12px, 1.1vmax, 18px)", lineHeight: 1.4 },
 };
 
 export const RADIUS = { control: 999, card: 20, tile: 12 };

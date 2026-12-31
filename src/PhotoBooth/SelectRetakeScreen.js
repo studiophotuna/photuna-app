@@ -518,7 +518,7 @@ export default function SelectRetakeScreen({
 
                         {photo.isRetaken && (
                           <div className="absolute top-3 right-3">
-                            <BoothChip theme={theme} overlay style={{ fontSize: "clamp(11px, 1.1vw, 15px)" }}>
+                            <BoothChip theme={theme} overlay style={{ fontSize: "clamp(12px, 1.1vmax, 16px)" }}>
                               Retaken
                             </BoothChip>
                           </div>

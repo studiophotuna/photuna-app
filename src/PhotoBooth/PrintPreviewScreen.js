@@ -94,6 +94,7 @@ export default function PrintPreviewScreen({
   eventId = "default",
   onPrintComplete,
   onNextPage,
+  onGalleryLink,
   event = null,
   layout,
   printMode = "single",
@@ -485,6 +486,13 @@ export default function PrintPreviewScreen({
 
   /* ---------------------------- Normalized sources ---------------------------- */
   const qrSrc = useMemo(() => normalizeToFileUrl(qrImage), [qrImage]);
+
+  // The gallery link the guest was shown, so the thank-you screen can show it
+  // again (the survey can take over this screen before they scan it).
+  const shownGalleryLink = galleryEnabled && !offlineMode && uploadMode === "system" ? resolvedQrUrl : null;
+  useEffect(() => {
+    if (shownGalleryLink) onGalleryLink?.(shownGalleryLink);
+  }, [shownGalleryLink, onGalleryLink]);
   const posterSrc = useMemo(() => normalizeToFileUrl(composedImage), [composedImage]);
 
   const [posterDims, setPosterDims] = useState({ w: 0, h: 0 });

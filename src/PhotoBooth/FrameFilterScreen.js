@@ -763,6 +763,9 @@ export default function FrameFilterScreen({
   galleryEnabled = false,
   onNext,
   event = null,
+  // False when another screen (stickers, save destination) comes before
+  // printing, so the button says Next instead of promising a print.
+  printsNext = true,
 }) {
   const api = typeof window !== "undefined" ? window.electron ?? window.api ?? null : null;
   const { isPortrait, isUnsupported } = useLayout();
@@ -2303,8 +2306,8 @@ export default function FrameFilterScreen({
                     {isPreparing
                       ? "Preparing…"
                       : allowExtraCopies && quantity > 1 && additionalFee > 0
-                        ? `Pay (${formatMoney(additionalFee, currency)}) to Print`
-                        : "Print"}
+                        ? (printsNext ? `Pay (${formatMoney(additionalFee, currency)}) to Print` : `Pay (${formatMoney(additionalFee, currency)}) and continue`)
+                        : printsNext ? "Print" : "Next"}
                   </span>
                   {!isPreparing && <span aria-hidden="true">→</span>}
                 </BoothButton>
@@ -2598,7 +2601,7 @@ export default function FrameFilterScreen({
                 <div className="mt-5 flex flex-col items-center gap-3">
                   <p className="text-sm" style={{ color: theme.muted }}>No payment providers are configured. You can proceed directly.</p>
                   <BoothButton theme={theme} fullWidth loading={isProcessingPayment} onClick={() => confirmAndProceedFromPopup()}>
-                    {isProcessingPayment ? "Processing…" : "Print →"}
+                    {isProcessingPayment ? "Processing…" : printsNext ? "Print →" : "Next →"}
                   </BoothButton>
                 </div>
               )}

@@ -178,16 +178,10 @@ export default function PaymentScreen({
     titlePaymentOption: isTagalog ? "Paraan ng Bayad" : "Payment",
     // Says what really comes next, since operators can move payment in the flow.
     hintProceed: nextStep === "TEMPLATE"
-      ? (isTagalog
-        ? "Kapag kumpleto na ang bayad, pipili ka ng template at saka kukuha ng mga litrato."
-        : "Once your payment is complete, you'll choose your template and then take your photos.")
+      ? (isTagalog ? "Magbayad para magsimula. Susunod ang pagpili ng template." : "Pay to start. You'll choose a design next.")
       : nextStep === "FRAME_FILTER"
-        ? (isTagalog
-          ? "Kapag kumpleto na ang bayad, pipili ka ng frame at ipi-print na ang iyong mga litrato."
-          : "Once your payment is complete, you'll pick a frame and your photos will print.")
-        : (isTagalog
-          ? "Kapag kumpleto na ang bayad, tutuloy ka sa photo section."
-          : "Once your payment is complete, you'll move on to the photo section, where you'll have a set amount of time to capture your photos."),
+        ? (isTagalog ? "Magbayad para i-print ang iyong mga litrato." : "Pay to print your photos.")
+        : (isTagalog ? "Magbayad para magsimula. Susunod ang camera." : "Pay to start. The camera comes next."),
     nonRefundable: isTagalog
       ? "Ang mga bayad ay hindi na maibabalik. Kapag matagumpay, kumpletuhin ang buong photobooth experience."
       : "Please note that payments are non-refundable. Once your payment is successful, we invite you to enjoy and complete the full photo booth experience.",

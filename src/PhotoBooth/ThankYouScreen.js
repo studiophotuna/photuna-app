@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { CheckCircleIcon } from "@heroicons/react/24/solid";
+import QRCode from "react-qr-code";
 import { normalizeToFileUrl } from "../utils/mediaUrl";
 import { loadGoogleFont } from "../utils/fontLoader";
 import { useLayout } from "../utils/useLayout";
@@ -42,6 +43,7 @@ const LOCALES = {
     seconds: "s",
     newSession: "New Session →",
     by: "by",
+    scan: "Scan for your photos and clips",
   },
   tl: {
     printed: "Na-imprenta",
@@ -53,6 +55,7 @@ const LOCALES = {
     seconds: "seg",
     newSession: "Bagong Sesyon →",
     by: "ng",
+    scan: "I-scan para sa iyong mga larawan at clip",
   },
 };
 
@@ -81,6 +84,7 @@ export default function ThankYouScreen({
   logo = null,
   countdownStart = 10,
   onRestart,
+  galleryLink = null,
   sessionSummary = null,
 }) {
   const api = getBridge();
@@ -181,10 +185,14 @@ export default function ThankYouScreen({
   const t = resolveLocale(langCode);
 
   /* ---- Resolve ThankYou countdown from AdminDashboard timers ---- */
-  const thankyouSeconds =
+  const configuredThankyouSeconds =
     currentEvent?.settings?.screenTimers?.thankyou ??
     globalSettings?.screenTimers?.thankyou ??
     countdownStart; // final fallback
+  // With the gallery QR on screen, leave time to get a phone out and scan it.
+  const thankyouSeconds = galleryLink
+    ? Math.max(Number(configuredThankyouSeconds) || 0, 30)
+    : configuredThankyouSeconds;
 
   /* ---- Load fonts ---- */
   useEffect(() => {
@@ -253,6 +261,14 @@ export default function ThankYouScreen({
           <p style={{ ...TYPE.body, color: theme.muted, marginTop: "clamp(12px, 2vh, 24px)" }}>
             {t.Thankyou}
           </p>
+          {galleryLink && (
+            <div className="flex flex-col items-center" style={{ marginTop: "clamp(20px, 3.5vh, 40px)" }}>
+              <div className="rounded-2xl bg-white" style={{ padding: 14, boxShadow: "0 1px 2px rgba(0,0,0,0.06), 0 8px 24px rgba(0,0,0,0.08)" }}>
+                <QRCode value={galleryLink} size={isPortrait ? 220 : 200} bgColor="#ffffff" fgColor="#000000" />
+              </div>
+              <p style={{ ...TYPE.body, color: theme.text, marginTop: 12, fontWeight: 600 }}>{t.scan}</p>
+            </div>
+          )}
           <BoothButton
             theme={theme}
             size="lg"

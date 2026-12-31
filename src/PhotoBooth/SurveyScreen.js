@@ -239,7 +239,7 @@ export default function SurveyScreen({ event = null, title = "", questions = [],
           <BoothButton theme={theme} variant="ghost" fullWidth onClick={() => finish([])}>
             {t.skip}
           </BoothButton>
-          <div className="text-center" style={{ fontSize: "clamp(11px, 1.3vw, 14px)", color: muted }}>
+          <div className="text-center" style={{ fontSize: "clamp(13px, 1.2vmax, 18px)", color: muted }}>
             {t.continuing(idleLeft)}
           </div>
         </div>

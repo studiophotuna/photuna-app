@@ -8,6 +8,8 @@ import {
 } from "../components/booth/boothUi";
 import { normalizeToFileUrl } from "../utils/mediaUrl";
 import { gatewaySupportsCurrency } from "../lib/gatewayCurrencies";
+import OperatorPinPad from "../components/booth/OperatorPinPad";
+import { getOperatorPinHash } from "../utils/operatorPin";
 import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit, markAcceptorWaiting } from "../services/cashAcceptor";
 import { registerOperatorAction } from "../services/operatorActions";
 import { reportStuckPayment, clearPaymentAlert, STUCK_PAYMENT_MS } from "../services/paymentAlerts";
@@ -228,6 +230,9 @@ export default function PaymentScreen({
     cash:    !!business?.payment?.providers?.cash,
   };
   const cashMode = business?.payment?.cashMode ?? "manual"; // "manual" | "hardware"
+  // Confirming cash is an operator action, so it sits behind the operator PIN.
+  const operatorPinHash = getOperatorPinHash(business);
+  const [pinPadOpen, setPinPadOpen] = useState(false);
   const noProviders = !providers.gateway && !providers.cash;
   // A gateway is chosen but can't take this event's currency, and there's no
   // cash to fall back on. That's a setup fault: the guest must not get the
@@ -958,7 +963,7 @@ export default function PaymentScreen({
               <BoothButton
                 theme={theme}
                 size="lg"
-                onClick={() => handleCashProceed()}
+                onClick={() => setPinPadOpen(true)}
                 loading={processing}
                 style={{ marginTop: "clamp(18px, 2.6vh, 28px)", width: "100%", maxWidth: 420 }}
               >
@@ -1122,6 +1127,18 @@ export default function PaymentScreen({
         )}
       </div>
 
+      <OperatorPinPad
+        open={pinPadOpen}
+        pinHash={operatorPinHash}
+        theme={theme}
+        isTagalog={isTagalog}
+        title={isTagalog ? "PIN ng operator" : "Operator PIN"}
+        onCancel={() => setPinPadOpen(false)}
+        onVerified={() => {
+          setPinPadOpen(false);
+          handleCashProceed();
+        }}
+      />
     </motion.div>
   );
 }

@@ -10,6 +10,8 @@ import { applyLutToPixels, renderLutPreview, resolveCustomSpec } from "../utils/
 import { GATEWAY_SUPPORTED_CURRENCIES } from "../lib/gatewayCurrencies";
 import { templateDesignOverlay, mergeOverlays } from "../lib/templateDesign";
 import { boothTheme, BoothTopBar, BoothTimer, BoothButton, BoothSpinner, TYPE, logoOnEveryScreen } from "../components/booth/boothUi";
+import OperatorPinPad from "../components/booth/OperatorPinPad";
+import { getOperatorPinHash } from "../utils/operatorPin";
 import { isPulseAcceptorReady, getCashCredit, onCashCredit, spendCashCredit, markAcceptorWaiting } from "../services/cashAcceptor";
 import { registerOperatorAction } from "../services/operatorActions";
 import { reportStuckPayment, clearPaymentAlert, STUCK_PAYMENT_MS } from "../services/paymentAlerts";
@@ -1312,6 +1314,9 @@ export default function FrameFilterScreen({
   }, [currentEvent, globalSettings]);
 
   const hasCashProvider = useMemo(() => Boolean(business?.payment?.providers?.cash), [business]);
+  // Confirming cash for extra copies is an operator action, behind the operator PIN.
+  const operatorPinHash = getOperatorPinHash(business);
+  const [pinPadOpen, setPinPadOpen] = useState(false);
   // Pulse coin/bill acceptor on this booth, for cash extra copies.
   const popupAcceptorActive = (business?.payment?.cashMode === "hardware") && isPulseAcceptorReady();
   const [acceptorCredit, setAcceptorCredit] = useState(() => getCashCredit().credit);
@@ -2576,7 +2581,7 @@ export default function FrameFilterScreen({
                       theme={theme}
                       fullWidth
                       loading={isProcessingPayment}
-                      onClick={() => confirmAndProceedFromPopup()}
+                      onClick={() => setPinPadOpen(true)}
                       style={{ marginTop: 18 }}
                     >
                       {isProcessingPayment
@@ -2624,6 +2629,19 @@ export default function FrameFilterScreen({
           </div>
         );
       })()}
+
+      <OperatorPinPad
+        open={pinPadOpen}
+        pinHash={operatorPinHash}
+        theme={theme}
+        isTagalog={/^(tl|fil|tagalog)/i.test(String(langCode || ""))}
+        title="Operator PIN"
+        onCancel={() => setPinPadOpen(false)}
+        onVerified={() => {
+          setPinPadOpen(false);
+          confirmAndProceedFromPopup("cash");
+        }}
+      />
     </div >
   );
 }

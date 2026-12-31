@@ -38,8 +38,12 @@ export default function SelectRetakeScreen({
   retakenIndices = [],
   event = null,
   eventId = "default",
+  // Width / height of the template slot each photo fills, in shooting order
+  // (utils/cropGuide.js). Tiles show the part that prints; without it the
+  // whole camera frame is shown.
+  slotAspects = null,
 }) {
-  const { isPortrait, isUnsupported, isTablet } = useLayout();
+  const { isPortrait, isUnsupported } = useLayout();
   const [selectedIndices, setSelectedIndices] = useState([]);
   const [mounted, setMounted] = useState(false);
   const [timeLeft, setTimeLeft] = useState(8);
@@ -47,6 +51,8 @@ export default function SelectRetakeScreen({
   const [currentEvent, setCurrentEvent] = useState(event ?? null);
   const [globalSettings, setGlobalSettings] = useState(null);
   const [saving, setSaving] = useState(false);
+  // A short note when a guest taps more photos than they have retakes for.
+  const [limitNote, setLimitNote] = useState(false);
 
   const appearance = {
     ...DEFAULT_APPEARANCE,
@@ -71,8 +77,11 @@ export default function SelectRetakeScreen({
   } = appearance;
   const logoScale = (logoSize ?? 100) / 100;
 
-  const effectiveRetakeLimit =
-    currentEvent?.settings?.retakeLimit ?? propRetakeLimit;
+  // Retakes this guest still has. The booth counts each retake as it
+  // happens and passes what is left; counting again here (from the event's
+  // limit minus distinct retaken photos) disagreed whenever a photo was
+  // retaken twice.
+  const effectiveRetakeLimit = Math.max(0, Number(propRetakeLimit) || 0);
 
   const effectiveEventId = currentEvent?.id ?? eventId;
 
@@ -189,10 +198,8 @@ export default function SelectRetakeScreen({
   const hasSelection = selectedIndices.length > 0;
   const retakesUsed = (localRetaken || []).length;
 
-  const retakesRemaining =
-    Number.isFinite(effectiveRetakeLimit) && effectiveRetakeLimit >= 0
-      ? Math.max(0, effectiveRetakeLimit - retakesUsed)
-      : effectiveRetakeLimit;
+  void retakesUsed;
+  const retakesRemaining = effectiveRetakeLimit;
 
   const withinLimit =
     !Number.isFinite(effectiveRetakeLimit) ||
@@ -206,18 +213,32 @@ export default function SelectRetakeScreen({
     Number.isFinite(effectiveRetakeLimit) &&
     selectedIndices.length > retakesRemaining;
 
+  // Selection never goes past the retakes left: a further tap explains why
+  // instead of leaving a disabled "limit reached" button.
   const toggleSelection = useCallback(
     (index) => {
       if ((effectiveRetakeLimit ?? 0) === 0) return;
 
-      setSelectedIndices((prev) =>
-        prev.includes(index)
-          ? prev.filter((i) => i !== index)
-          : [...prev, index]
-      );
+      setSelectedIndices((prev) => {
+        if (prev.includes(index)) {
+          setLimitNote(false);
+          return prev.filter((i) => i !== index);
+        }
+        if (prev.length >= retakesRemaining) {
+          setLimitNote(true);
+          return prev;
+        }
+        setLimitNote(false);
+        return [...prev, index];
+      });
     },
-    [effectiveRetakeLimit]
+    [effectiveRetakeLimit, retakesRemaining]
   );
+  useEffect(() => {
+    if (!limitNote) return undefined;
+    const t = setTimeout(() => setLimitNote(false), 3500);
+    return () => clearTimeout(t);
+  }, [limitNote]);
 
   const persistRetakenIndicesToEvent = useCallback(
     async (indices) => {
@@ -384,8 +405,10 @@ export default function SelectRetakeScreen({
         (typeof p === "string" && p.startsWith("file://")) ||
         (p && typeof p === "object" && Boolean(p.fileUrl || p.filePath));
 
-      const recordedRetaken = (localRetaken || []).includes(i);
-      const isRetaken = recordedRetaken && hasSavedFile;
+      void hasSavedFile;
+      // Photos already re-shot this session. (This used to also require a
+      // saved file, which a fresh retake never has, so it never showed.)
+      const isRetaken = (localRetaken || []).includes(i);
 
       return {
         index: i,
@@ -449,28 +472,28 @@ export default function SelectRetakeScreen({
             >
               <div className="min-w-0">
                 <h2 className="truncate" style={{ ...TYPE.title, fontFamily: headerFont, color: headerFontColor }}>
-                  Select photos to retake
+                  Want to retake any?
                 </h2>
                 <p style={{ ...TYPE.body, color: theme.muted, marginTop: 4 }}>
-                  Tap any photo to mark it for retake, or continue when you&rsquo;re happy with the set.
+                  {retakesRemaining === 1
+                    ? "Tap the photo you want to take again, or tap Continue if you\u2019re happy."
+                    : `Tap up to ${retakesRemaining} photos to take again, or tap Continue if you\u2019re happy.`}
                 </p>
               </div>
-
-              <BoothChip theme={theme}>Selected {selectedIndices.length}</BoothChip>
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto" style={{ padding: "clamp(12px, 1.8vh, 36px) clamp(14px, 2vw, 36px)" }}>
               {resolvedPhotos.length > 0 ? (
+                // Centred in the space when the photos fit; scrolls when they do not.
+                <div className="min-h-full flex flex-col justify-center">
                 <div
-                  className={`grid gap-5 ${
-                    resolvedPhotos.length <= 2
-                      ? "grid-cols-2"
-                      : resolvedPhotos.length === 3
-                        ? (isPortrait ? "grid-cols-2" : "grid-cols-3")
-                        : isTablet
-                          ? "grid-cols-3"
-                          : "grid-cols-2 xl:grid-cols-4"
-                  }`}
+                  className="grid gap-5 mx-auto w-full"
+                  style={{
+                    // Every photo in one row on a landscape screen (up to 4), two
+                    // per row in portrait, so the set reads as the print does.
+                    gridTemplateColumns: `repeat(${isPortrait ? Math.min(2, resolvedPhotos.length) : Math.min(4, resolvedPhotos.length)}, minmax(0, 1fr))`,
+                    maxWidth: slotAspects ? (isPortrait ? "100%" : `${Math.min(4, resolvedPhotos.length) * 340}px`) : undefined,
+                  }}
                 >
                   {resolvedPhotos.map((photo) => (
                     <motion.button
@@ -496,12 +519,19 @@ export default function SelectRetakeScreen({
                         border: `${photo.isSelected ? 2 : 1}px solid ${photo.isSelected ? theme.lineStrong : theme.line}`,
                       }}
                     >
-                      <div className="relative aspect-[9/6] w-full overflow-hidden" style={{ backgroundColor: theme.surface }}>
+                      <div
+                        className={`relative w-full overflow-hidden ${slotAspects?.[photo.index] ? "" : "aspect-[9/6]"}`}
+                        style={{ backgroundColor: theme.surface, ...(slotAspects?.[photo.index] ? { aspectRatio: String(slotAspects[photo.index]) } : {}) }}
+                      >
                         {photo.src ? (
                           <motion.img
                             src={photo.src}
-                            alt={`Captured ${photo.index + 1}`}
-                            className="h-full w-full object-contain"
+                            alt={`Photo ${photo.index + 1}`}
+                            // With the slot's shape: the photo's height fills the tile and the
+                            // middle shows, as the print crops it (FrameFilterScreen).
+                            className={slotAspects?.[photo.index]
+                              ? "absolute left-1/2 top-0 h-full w-auto max-w-none -translate-x-1/2"
+                              : "h-full w-full object-contain"}
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             transition={{ duration: 0.25 }}
@@ -515,6 +545,12 @@ export default function SelectRetakeScreen({
                             No preview
                           </div>
                         )}
+
+                        <div className="absolute top-3 left-3">
+                          <BoothChip theme={theme} overlay style={{ fontSize: "clamp(12px, 1.1vmax, 16px)" }}>
+                            {photo.index + 1}
+                          </BoothChip>
+                        </div>
 
                         {photo.isRetaken && (
                           <div className="absolute top-3 right-3">
@@ -534,13 +570,14 @@ export default function SelectRetakeScreen({
                                 border: "1px solid rgba(255, 255, 255, 0.7)",
                               }}
                             >
-                              Selected
+                              Retake
                             </div>
                           </div>
                         )}
                       </div>
                     </motion.button>
                   ))}
+                </div>
                 </div>
               ) : (
                 <div className="h-full min-h-[320px] flex items-center justify-center">
@@ -560,21 +597,27 @@ export default function SelectRetakeScreen({
               className="flex flex-col gap-2"
               style={{ borderTop: `1px solid ${theme.line}`, padding: "clamp(10px, 1.4vh, 22px) clamp(14px, 2vw, 36px)" }}
             >
+              {/* The action that matches what the guest did leads: Continue
+                  until photos are picked, then "Retake 2 photos". */}
               <div className="flex items-center justify-end gap-3">
-                <BoothButton theme={theme} variant="secondary" onClick={handleRetake} disabled={!canRetake}>
+                <BoothButton theme={theme} variant={hasSelection ? "primary" : "secondary"} onClick={handleRetake} disabled={!canRetake}>
                   <ArrowUturnLeftIcon className="h-5 w-5 flex-shrink-0" />
-                  {exceededLimit ? "Retake (limit reached)" : "Retake"}
+                  {hasSelection
+                    ? `Retake ${selectedIndices.length} photo${selectedIndices.length === 1 ? "" : "s"}`
+                    : "Retake"}
                 </BoothButton>
 
-                <BoothButton theme={theme} onClick={handleConfirm} loading={saving}>
+                <BoothButton theme={theme} variant={hasSelection ? "secondary" : "primary"} onClick={handleConfirm} loading={saving}>
                   {!saving && <CheckCircleIcon className="h-5 w-5 flex-shrink-0" />}
                   {saving ? "Saving…" : "Continue"}
                 </BoothButton>
               </div>
 
-              {exceededLimit && (
-                <p className="text-right" style={{ ...TYPE.caption, color: theme.accent }}>
-                  You selected more photos than the remaining retake allowance.
+              {(limitNote || exceededLimit) && (
+                <p className="text-right" role="status" style={{ ...TYPE.caption, color: theme.accent }}>
+                  {retakesRemaining === 1
+                    ? "You can retake 1 photo. Tap the marked photo to change your pick."
+                    : `You can retake up to ${retakesRemaining} photos. Tap a marked photo to change your pick.`}
                 </p>
               )}
             </div>

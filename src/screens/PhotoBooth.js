@@ -33,6 +33,7 @@ import { buildGuestFlow, nextInFlow, prevInFlow, sanitizeGuestFlow } from "../ut
 import OperatorExit from "../components/booth/OperatorExit";
 import { emitBoothEvent, setWebhookContext } from "../services/boothWebhooks";
 import { startCashCredit } from "../services/cashAcceptor";
+import { slotPixelAspect } from "../utils/cropGuide";
 
 /** Local defaults matching AdminDashboard */
 const DEFAULT_SCREEN_TIMERS = {
@@ -929,6 +930,16 @@ export default function PhotoBooth({ frames = [], onShortcut, initialEvent = nul
             eventId={selectedEvent?.id ?? activeEventId}
             retakeLimit={retakeLimit}
             retakenIndices={retakenIndices}
+            slotAspects={(() => {
+              // Each photo's template slot, in shooting order (clone slots share a
+              // photo), so the retake tiles show what prints.
+              const meta = selectedTemplate?.previewMeta ?? {};
+              const slots = (Array.isArray(selectedTemplate?.slots) && selectedTemplate.slots.length ? selectedTemplate.slots : meta.slots ?? [])
+                .filter((sl) => !sl?.sourceSlotId);
+              const layout = meta.layout ?? selectedTemplate?.layout ?? "4x6";
+              const list = slots.map((sl) => slotPixelAspect(sl, layout));
+              return list.length && list.every(Boolean) ? list : null;
+            })()}
             onRetake={(indices) => {
               if (!Array.isArray(indices) || indices.length === 0) return;
               if (retakeLimit >= indices.length) {

@@ -129,7 +129,9 @@ export const licenseStatus = async () => {
         // the retired add-on.
         galleryAddon:    Boolean(data?.gallery_addon),
         galleryEnabled:  Boolean(isPaid || data?.gallery_addon),
-        galleryTier:     data?.gallery_tier || (data?.gallery_addon ? 'plus' : (isPaid ? 'included' : 'free')),
+        // The column defaults to 'free', which is no choice at all: only a retired
+        // add-on tier ('plus'/'business') overrides what the plan gives.
+        galleryTier:     (data?.gallery_tier && data?.gallery_tier !== 'free') ? data?.gallery_tier : (data?.gallery_addon ? 'plus' : (isPaid ? 'included' : 'free')),
         galleryRetentionMonths: plan === 'yearly' ? 12 : (isPaid ? 6 : 0),
         plan,
       },
@@ -358,23 +360,36 @@ export const createEventGalleryQr = async (eventId, galleryTier = 'free') => {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: 'not_authenticated' };
 
-  const { data: existing } = await supabase
+  // The newest event link that still opens. An expired one (or several, once
+  // a replacement exists) must not make maybeSingle() fail or be handed out.
+  const { data: rows } = await supabase
     .from('galleries')
     .select('slug, expires_at, gallery_tier')
     .eq('event_id', eventId)
     .is('session_id', null)
-    .maybeSingle();
+    .order('created_at', { ascending: false })
+    .limit(5);
+  const existing = (rows || []).find((r) => !r.expires_at || new Date(r.expires_at) > new Date()) || null;
 
   if (existing?.slug) {
     if (!existing.gallery_tier || existing.gallery_tier !== galleryTier) {
       await supabase.from('galleries').update({ gallery_tier: galleryTier })
-        .eq('event_id', eventId).is('session_id', null);
+        .eq('slug', existing.slug);
     }
     return { ok: true, slug: existing.slug, qrUrl: `${GALLERY_BASE_URL}/${existing.slug}`, expiresAt: existing.expires_at, isNew: false };
   }
 
   const slug = `evt-${String(eventId).replace(/-/g, '').slice(0, 12)}-${Date.now().toString(36)}`;
-  const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
+  // As long as the plan keeps galleries (12 months on yearly), at least 90 days:
+  // the most the database allows an event link (migration 040). A flat 90 days
+  // made a yearly plan's event link die while its session photos stayed up.
+  const ninetyDays = Date.now() + 90 * 24 * 60 * 60 * 1000;
+  let planExpiry = 0;
+  try {
+    const { data: ts } = await supabase.rpc('gallery_default_expires_at', { p_user_id: user.id });
+    planExpiry = ts ? new Date(ts).getTime() : 0;
+  } catch { /* the 90 days below */ }
+  const expiresAt = new Date(Math.max(ninetyDays, Number.isFinite(planExpiry) ? planExpiry : 0)).toISOString();
 
   const { error } = await supabase.from('galleries').insert({
     slug,

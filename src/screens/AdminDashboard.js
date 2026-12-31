@@ -28,6 +28,7 @@ import { useAuth } from "../context/AuthContext";
 import * as licensingApi from "../services/licensingApi";
 import { getDeviceIdentity, deviceTypeLabel, deviceDisplayName, takesSeat, isNativeApp } from "../platform/deviceIdentity";
 import { openCameraStream } from "../utils/camera";
+import { formatRetention } from "../utils/galleryRetention";
 import BoothDisplayPreview, { PREVIEW_RESOLUTIONS, PREVIEW_ORIENTATIONS, useLivePreviewDisplay } from "../components/events/BoothDisplayPreview";
 import WebhooksSettings from "../components/settings/WebhooksSettings";
 import CashAcceptorSettings from "../components/settings/CashAcceptorSettings";
@@ -8683,8 +8684,25 @@ This cannot be undone.`
   // Auto-sync booth branding to gallery_event_branding so the gallery reflects
   // any appearance changes the operator makes without needing the manual admin page.
   const _galleryBrandingTimer = React.useRef(null);
+  // Only an edit here syncs. Opening an event used to write these colours too,
+  // which wiped what the operator set in the gallery's own branding editor
+  // every time the event was opened. The first values seen for an event (and
+  // any that arrive while it loads) are the baseline, not an edit.
+  const _galleryBrandingBase = React.useRef({ eventId: null, sig: null, at: 0 });
   useEffect(() => {
     if (!currentEvent?.id || !identity?.userId || !hydrated || !ready) return;
+    const sig = JSON.stringify([buttonBgColor, bgColor, headerFontColor, generalFontColor, boothName]);
+    const base = _galleryBrandingBase.current;
+    if (base.eventId !== currentEvent.id) {
+      _galleryBrandingBase.current = { eventId: currentEvent.id, sig, at: Date.now() };
+      return;
+    }
+    if (Date.now() - base.at < 2500) {
+      _galleryBrandingBase.current = { ...base, sig };
+      return;
+    }
+    if (sig === base.sig) return;
+    _galleryBrandingBase.current = { ...base, sig };
     if (_galleryBrandingTimer.current) clearTimeout(_galleryBrandingTimer.current);
     _galleryBrandingTimer.current = setTimeout(async () => {
       try {
@@ -9381,52 +9399,48 @@ This cannot be undone.`
 
   const openGalleryBranding = async (ev) => {
     if (!galleryAddonEnabled) return;
+    // Outside the Windows app there is no window.system: open the tab now, in
+    // the click, or the browser blocks it as a pop-up once the lookups below
+    // have awaited. It is pointed at the editor when the link is ready.
+    const tab = window.system?.openExternal ? null : window.open("about:blank", "_blank");
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const session = sessionData?.session;
       if (!session?.access_token) {
+        tab?.close();
         showToast?.("Please sign in to open Gallery Branding");
         return;
       }
-      // Look up the existing event-level gallery slug
-      const { data: galleryRow } = await supabase
-        .from("galleries")
-        .select("slug")
-        .eq("event_id", ev.id)
-        .is("session_id", null)
-        .maybeSingle();
-      const base = "https://gallery.studiophotuna.com/admin";
-      const path = galleryRow?.slug
-        ? `${base}/gallery/${galleryRow.slug}`
-        : `${base}/event/${ev.id}`;
+      // Branding is per event: the editor at /admin/event/<id>, whose View
+      // Gallery opens /event/<id>. (/gallery/ is one guest's own session.)
+      const path = `https://gallery.studiophotuna.com/admin/event/${encodeURIComponent(ev.id)}`;
       // Append auth tokens in the hash so the gallery site auto-logs in
       const hash = `access_token=${session.access_token}&refresh_token=${session.refresh_token}&token_type=bearer&expires_in=${session.expires_in ?? 3600}`;
-      window.system?.openExternal?.(`${path}#${hash}`);
+      const url = `${path}#${hash}`;
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = url;
+      } else {
+        openInBrowser(url);
+      }
     } catch (err) {
+      tab?.close();
       showToast?.(err?.message || "Could not open gallery branding");
     }
   };
 
-  const openGalleryQr = async (ev) => {
-    if (!galleryAddonEnabled) return;
-    setGalleryQrModal({ ev, loading: true, eventQr: null, error: null });
-    try {
-      const tier = gating?.galleryTier || (gating?.galleryAddon ? 'plus' : 'free');
-      const res = await licensingApi.getEventGallerySessions(ev.id);
-      const eventQrEntry = (res?.sessions ?? []).find(s => !s.sessionId) || null;
-      if (eventQrEntry) {
-        setGalleryQrModal({ ev, loading: false, eventQr: eventQrEntry, error: null });
-      } else {
-        const createRes = await licensingApi.createEventGalleryQr(ev.id, tier);
-        if (createRes?.ok) {
-          setGalleryQrModal({ ev, loading: false, eventQr: { slug: createRes.slug, qrUrl: createRes.qrUrl, expiresAt: createRes.expiresAt }, error: null });
-        } else {
-          setGalleryQrModal({ ev, loading: false, eventQr: null, error: createRes?.error || "Failed to create gallery" });
-        }
-      }
-    } catch (err) {
-      setGalleryQrModal({ ev, loading: false, eventQr: null, error: err?.message || "Failed to load gallery" });
-    }
+  // The event's shared gallery link: every guest's session from the event, on
+  // the gallery site's event page (the same link its printable QR page uses).
+  // It needs no gallery record of its own, so it never expires while the
+  // event's galleries are kept.
+  const openGalleryQr = (ev) => {
+    if (!galleryAddonEnabled || !ev?.id) return;
+    setGalleryQrModal({
+      ev,
+      loading: false,
+      error: null,
+      eventQr: { slug: null, qrUrl: `https://gallery.studiophotuna.com/event/${encodeURIComponent(ev.id)}`, expiresAt: null },
+    });
   };
 
   const reloadEvents = async () => {
@@ -15550,11 +15564,11 @@ This cannot be undone.`
                           <div className="text-xs font-medium text-gray-800 break-all leading-relaxed text-center">
                             {galleryQrModal.eventQr.qrUrl}
                           </div>
-                          {galleryQrModal.eventQr.expiresAt && (
+                          {gating?.galleryRetentionDays ? (
                             <div className="text-[10px] text-gray-400 dark:text-slate-500 text-center">
-                              Expires {new Date(galleryQrModal.eventQr.expiresAt).toLocaleDateString()}
+                              Each guest&apos;s photos stay for {formatRetention(gating.galleryRetentionDays)} after their session.
                             </div>
-                          )}
+                          ) : null}
                           <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
                             <button
                               onClick={() => { navigator.clipboard?.writeText(galleryQrModal.eventQr.qrUrl); showToast?.("Gallery link copied!"); }}
@@ -15569,7 +15583,7 @@ This cannot be undone.`
                                   const dataUrl = await QRCodeLib.toDataURL(galleryQrModal.eventQr.qrUrl, { width: 512, margin: 2 });
                                   const a = document.createElement("a");
                                   a.href = dataUrl;
-                                  a.download = `gallery-qr-${galleryQrModal.eventQr.slug || "event"}.png`;
+                                  a.download = `gallery-qr-${String(galleryQrModal.ev?.name || "event").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 60) || "event"}.png`;
                                   a.click();
                                 } catch { showToast?.("Failed to download QR"); }
                               }}
@@ -15579,7 +15593,7 @@ This cannot be undone.`
                               Download QR
                             </button>
                             <button
-                              onClick={() => { window.system?.openExternal?.(galleryQrModal.eventQr.qrUrl); }}
+                              onClick={() => openInBrowser(galleryQrModal.eventQr.qrUrl)}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-gray-600 dark:text-slate-400 hover:bg-gray-50 dark:bg-slate-800 transition"
                             >
                               <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
